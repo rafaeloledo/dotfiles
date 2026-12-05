@@ -1,0 +1,244 @@
+/* YoRHa Bar stylesheet (~/.config/yorhabar/style.css)
+ * Palette aligned with Katana, Mako, and ddc-slider.
+ * Reload live: yorhabar reload (SIGUSR2)
+ */
+
+@define-color bg0    #0b0b0e;
+@define-color bg1    #13131a;
+@define-color bg2    #1d1d26;
+@define-color fg0    #dcdce8;
+@define-color fg1    #7a7a8e;
+@define-color gold   #c8a86a;
+@define-color cyan   #4fc8c8;
+@define-color red    #c04848;
+@define-color amber  #c89040;
+
+/* ── Bar surface ────────────────────────────────────────────────────── */
+
+window.yorhabar {
+    background-color: @bg0;
+    border-bottom: 1px solid @bg2;
+    color: @fg0;
+    font-family: "JetBrains Mono Nerd Font", "JetBrains Mono", "Iosevka Nerd Font", monospace;
+    font-size: 13px;
+}
+
+.bar-root {
+    background-color: @bg0;
+}
+
+.bar-right {
+    padding-right: 6px;
+}
+
+/* ── Left: clock, separator, window ─────────────────────────────────── */
+
+.mod-clock {
+    color: @fg0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    padding: 0 14px 0 16px;
+}
+
+.mod-sep {
+    color: @bg2;
+    padding: 0 2px;
+}
+
+.mod-window {
+    color: @fg0;
+    padding: 0 12px;
+}
+
+/* ── Center: workspaces & arrows ────────────────────────────────────── */
+
+.ws-box {
+    padding: 0 2px;
+}
+
+button.ws-arrow {
+    background: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    color: @fg1;
+    font-size: 20px;
+    padding: 0 10px;
+    min-height: 0;
+    min-width: 0;
+    border-bottom: 2px solid transparent;
+    transition: all 140ms ease;
+}
+
+button.ws-arrow:hover {
+    background-color: rgba(79, 200, 200, 0.06);
+    color: @fg0;
+    border-bottom: 2px solid @cyan;
+}
+
+button.ws-btn {
+    background: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    color: @fg1;
+    font-size: 15px;
+    padding: 0 12px;
+    min-height: 0;
+    min-width: 0;
+    border-bottom: 2px solid transparent;
+    transition: all 140ms ease;
+}
+
+button.ws-btn:hover {
+    background-color: rgba(79, 200, 200, 0.06);
+    color: @fg0;
+    border-bottom: 2px solid @cyan;
+}
+
+button.ws-btn.active {
+    color: @gold;
+    font-weight: 700;
+    border-bottom: 2px solid @gold;
+}
+
+button.ws-btn.urgent {
+    color: @cyan;
+    border-bottom: 2px solid @cyan;
+}
+
+/* ── Right modules shared styling ───────────────────────────────────── */
+
+.module {
+    padding: 0 7px;
+    color: @fg0;
+    transition: all 140ms ease;
+}
+
+.module.clickable:hover {
+    color: @cyan;
+    background-color: rgba(79, 200, 200, 0.05);
+}
+
+/* Native status states */
+.mod-cpu.warn,
+.mod-memory.warn,
+.mod-battery.warning {
+    color: @amber;
+}
+
+.mod-cpu.critical,
+.mod-memory.critical,
+.mod-battery.critical {
+    color: @red;
+    font-weight: 700;
+}
+
+.mod-network.disconnected,
+.mod-audio.muted {
+    color: @fg1;
+}
+
+.mod-battery.charging,
+.mod-battery.plugged {
+    color: @cyan;
+}
+
+/* Custom: xmrig */
+.custom-xmrig {
+    padding: 0 10px;
+    color: @fg1;
+}
+.custom-xmrig.mining   { color: @cyan; font-weight: 700; }
+.custom-xmrig.paused   { color: @amber; }
+.custom-xmrig.starting { color: @gold; }
+.custom-xmrig.bench    { color: @gold; }
+.custom-xmrig.warn     { color: @red; font-weight: 700; }
+
+/* Custom: ngrok */
+.custom-ngrok {
+    padding: 0 10px;
+    color: @fg1;
+}
+.custom-ngrok.up       { color: @cyan; }
+.custom-ngrok.starting { color: @gold; }
+.custom-ngrok.down     { color: @fg1; }
+.custom-ngrok.error    { color: @red; }
+
+/* Custom: aur */
+.custom-aur {
+    padding: 0 10px;
+    color: @fg1;
+}
+.custom-aur.current { color: @fg0; }
+.custom-aur.updates { color: @gold; }
+.custom-aur.error   { color: @red; }
+
+/* Custom: brightness */
+.custom-brightness:hover {
+    background-color: transparent;
+}
+.custom-brightness.unavailable,
+.custom-brightness.stale    { color: @fg1; }
+.custom-brightness.low      { color: @fg0; }
+.custom-brightness.mid      { color: @cyan; }
+.custom-brightness.high     { color: @amber; }
+.custom-brightness.critical { color: @red; }
+
+/* System tray */
+.mod-tray {
+    padding: 0 6px;
+}
+
+button.tray-item {
+    background: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0 4px;
+    min-height: 0;
+    min-width: 0;
+}
+
+button.tray-item:hover {
+    background-color: rgba(79, 200, 200, 0.08);
+}
+
+/* Tooltips */
+tooltip,
+tooltip.background {
+    background-color: @bg1;
+    border: 1px solid @bg2;
+    border-radius: 0px;
+    color: @fg0;
+}
+
+tooltip label {
+    color: @fg0;
+    font-family: "JetBrains Mono Nerd Font", "JetBrains Mono", monospace;
+    font-size: 12px;
+}
+
+/* ── Tablet stream overrides (large touch targets) ──────────────────── */
+
+window.yorhabar.tablet {
+    min-height: 46px;
+}
+
+window.yorhabar.tablet button.ws-btn {
+    font-size: 22px;
+    padding: 0 20px;
+}
+
+window.yorhabar.tablet button.ws-arrow {
+    font-size: 26px;
+    padding: 0 18px;
+}
+
+window.yorhabar.tablet .mod-clock {
+    font-size: 18px;
+}

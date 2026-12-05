@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Determine target directory (argument 1, current dir if mise.toml exists, or default repo)
+if [ -n "${1:-}" ]; then
+    TARGET_DIR="$1"
+elif [ -f "./mise.toml" ]; then
+    TARGET_DIR="$PWD"
+else
+    TARGET_DIR="$HOME/repos/odaraweb"
+fi
+
+if [ ! -d "$TARGET_DIR" ]; then
+    echo "Error: Directory '$TARGET_DIR' does not exist." >&2
+    exit 1
+fi
+
+# Create helper scripts for the tabs to prevent quoting/escaping issues
+TAB1_SCRIPT="/tmp/odara_tab1_$$.sh"
+TAB2_SCRIPT="/tmp/odara_tab2_$$.sh"
+
+cat << "EOF" > "$TAB1_SCRIPT"
+#!/usr/bin/env bash
+rm -f "$0"
+printf '\033]0;odara: web\007'
+mise run web
+exec "${SHELL:-bash}"
+EOF
+chmod +x "$TAB1_SCRIPT"
+
+cat << "EOF" > "$TAB2_SCRIPT"
+#!/usr/bin/env bash
+rm -f "$0"
+printf '\033]0;odara: start (sudo)\007'
+sudo mise run start
+exec "${SHELL:-bash}"
+EOF
+chmod +x "$TAB2_SCRIPT"
+
+# Unique GTK application ID for this Ghostty instance (guarantees zero conflicts with any running ghostty instances)
+APP_ID="com.odara.ghostty$$"
+DBUS_PATH="/${APP_ID//./\/}/window/1"
+
+ghostty \
+    --class="$APP_ID" \
+    --gtk-single-instance=true \
+    --working-directory="$TARGET_DIR" \
+    --initial-command="$TAB1_SCRIPT" \
+    --command="$TAB2_SCRIPT" &
+GHOSTTY_PID=$!
+
+# Wait for the first surface to initialize, then trigger new-tab via D-Bus
+for i in {1..60}; do
+    if ! kill -0 "$GHOSTTY_PID" 2>/dev/null; then
+        break
+    fi
+    if pgrep -P "$GHOSTTY_PID" >/dev/null 2>&1; then
+        sleep 0.2
+        busctl --user call "$APP_ID" "$DBUS_PATH" org.gtk.Actions Activate sava{sv} "new-tab" 0 0 >/dev/null 2>&1 || true
+        break
+    fi
+    sleep 0.05
+done
+
+disown "$GHOSTTY_PID" 2>/dev/null || true

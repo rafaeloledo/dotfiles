@@ -1,0 +1,2730 @@
+#!/usr/bin/env bash
+# katana: desc=Adaptive XMRig launcher, live manager, CPU offset optimizer & benchmark suite
+# katana: preset --ui
+# katana: preset --toggle-pause
+# katana: preset --stop
+# katana: preset --status
+# katana: preset --bench
+# katana: preset --sweep
+# katana: preset --gen
+# katana: preset --restore
+# ==============================================================================
+#  XMRIG-BLADE // Adaptive RandomX Tactical Launcher, Optimizer & Benchmarker
+# ==============================================================================
+#
+#  ARCHITECTURE OVERVIEW
+#  ---------------------
+#  This script runs in five modular stages:
+#
+#    1. TOPOLOGY PROBE    Reads /sys/devices/system/cpu to map physical cores,
+#                         SMT siblings, CPU vendor, and L3 cache size.
+#                         RandomX needs 2 MiB of L3 cache per thread, so the
+#                         optimal L3 ceiling is computed as (L3_MiB / 2).
+#
+#    2. CPU OFFSET ENGINE Maps your requested thread count N to the best CPU
+#                         affinity mask and runtime tuning:
+#                           • N < P      : Tail-offset physical cores away from
+#                                          Core 0 (keeps OS/IRQs/Hyprland smooth)
+#                           • N == P     : All physical cores, 0 SMT contention
+#                           • P < N <= L3: All physical cores + highest-core SMT
+#                                          siblings (avoids Core 0 SMT clash)
+#                           • N > L3     : All physical + tail SMTs, warns about
+#                                          L3 thrashing on rx/0
+#                         If you have run a benchmark for N threads, the saved
+#                         measured winner overrides the theoretical layout.
+#
+#    3. SYSTEMD GUARD     Snapshots and stops/disables active interfering
+#                         system services, timers, and user services (while
+#                         protecting active TABLET / Bluetooth sessions), locks
+#                         CPU governor/EPP to performance, and allocates 1GB +
+#                         2MB hugepages.
+#
+#    4. RUN / BENCHMARK   Either mines with the optimal configuration or pits
+#                         multiple CPU offset layouts head-to-head using XMRig's
+#                         local HTTP API (/2/summary, /2/backends), AMD RAPL
+#                         power counters (Watts, H/W), and k10temp (°C).
+#
+#    5. GUARANTEED RESTORE An EXIT/INT/TERM/HUP trap (backed by a ledger file on
+#                         disk) stops XMRig with SIGTERM (so MSR registers
+#                         revert), restores hugepages/governor, and re-enables
+#                         every touched systemd unit in reverse order.
+#
+#  FILES & OVERRIDES
+#  -----------------
+#    ~/.config/xmrig-blade/config.env          Optional pool/wallet/bench config
+#    ~/.local/state/xmrig-blade/best-profiles.tsv  Cached benchmark winners
+#    ~/xmrig-bench/results/blade-*.csv         Exported benchmark tables
+#    /var/tmp/xmrig-blade-restore.tsv          Crash-safe systemd restore ledger
+#    /var/tmp/xmrig-blade-sysstate.env         Saved hugepages/governor snapshot
+#
+#  KATANA INTEGRATION
+#  ------------------
+#    The `# katana:` directives at the top expose presets and let Katana launch
+#    xmrig-blade without spawning a terminal: non-TTY invocations open the native
+#    YoRHa GTK4 overlay (`xmrig-blade-ui`) or run directly in background daemon
+#    mode with graphical `sudo -A` elevation and Mako notifications.
+#
+#  TABLE OF CONTENTS
+#  -----------------
+#    1. Configuration, Identity & Constants
+#    2. Terminal Palette, Logging & Desktop Bridges
+#    3. Strict Interactive Input Engine (blocks arrows & unexpected keys)
+#    4. Hardware, Topology & Sensor Probes
+#    5. CPU Offset & Cached-Winner Profile Engine
+#    6. XMRig Command Builder & Formatted Printers
+#    7. Systemd Service Guard, Hardware Tuning & Cleanup Trap
+#    8. Pure-Bash Benchmark Engine (HTTP API + RAPL + Sensors)
+#    9. Interactive HUD, Miner Runner & CLI Entrypoint
+# ==============================================================================
+
+set -u
+set -o pipefail
+
+
+# ==============================================================================
+#  1. CONFIGURATION, IDENTITY & CONSTANTS
+# ==============================================================================
+
+# Preserve the real desktop user across `sudo` re-exec so we can still manage
+# `systemctl --user`, send desktop notifications, read/write user configs, and
+# copy generated commands to the Wayland clipboard.
+ORIG_USER="${XMRIG_BLADE_USER:-${SUDO_USER:-$(id -un)}}"
+ORIG_UID="${XMRIG_BLADE_UID:-${SUDO_UID:-$(id -u)}}"
+ORIG_HOME="${XMRIG_BLADE_HOME:-$(getent passwd "$ORIG_USER" | cut -d: -f6)}"
+ORIG_RUNTIME_DIR="${XMRIG_BLADE_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$ORIG_UID}}"
+ORIG_DBUS_ADDR="${XMRIG_BLADE_DBUS:-${DBUS_SESSION_BUS_ADDRESS:-unix:path=${ORIG_RUNTIME_DIR}/bus}}"
+ORIG_WAYLAND="${XMRIG_BLADE_WAYLAND:-${WAYLAND_DISPLAY:-}}"
+ORIG_HYPR_SIG="${XMRIG_BLADE_HYPR_SIG:-${HYPRLAND_INSTANCE_SIGNATURE:-}}"
+
+SCRIPT_PATH="$(readlink -f "$0")"
+CONFIG_DIR="${ORIG_HOME}/.config/xmrig-blade"
+CONFIG_FILE="${CONFIG_DIR}/config.env"
+STATE_DIR="${ORIG_HOME}/.local/state/xmrig-blade"
+BEST_PROFILES_FILE="${STATE_DIR}/best-profiles.tsv"
+RESULTS_DIR="${ORIG_HOME}/xmrig-bench/results"
+
+# Persistent ledgers written BEFORE any service/hardware change so `--restore`
+# can always recover even after a hard crash or power loss.
+RESTORE_LEDGER="/var/tmp/xmrig-blade-restore.tsv"
+SYS_STATE_FILE="/var/tmp/xmrig-blade-sysstate.env"
+DAEMON_PID_FILE="/var/tmp/xmrig-blade-daemon.pid"
+DAEMON_STATE_FILE="/var/tmp/xmrig-blade-daemon.env"
+DAEMON_LOG_FILE="/var/tmp/xmrig-blade-daemon.log"
+XMRIG_LOG_FILE="/var/tmp/xmrig-blade-xmrig.log"
+YORHABAR_SIGNAL=13
+TMP_WORK_DIR=""
+
+# Mining & benchmark defaults (override in ~/.config/xmrig-blade/config.env).
+POOL_URL="gulf.moneroocean.stream:10032"
+POOL_USER="48pYPmwttKPK9WR6LFd128TPucakvRLr7CCP3ZzmoQckPVv8kcifjqL21bfSrEFnuheaMDBhUFaroV1G6kW5fi1PGKtDTvN"
+POOL_PASS="pc_miner"
+ALGO="rx/0"
+DONATE_LEVEL=1
+XMRIG_BIN="$(command -v xmrig || echo /usr/bin/xmrig)"
+
+# Runtime flags (configurable via CLI or config.env).
+BENCH_WARMUP=10
+BENCH_DURATION=15
+BENCH_COOLDOWN=2
+BENCH_USE_POOL=0
+KEEP_BT=0
+FORCE_BT=0
+NO_SERVICE_TOUCH=0
+FORCE_THEORETICAL=0
+FORCE_UI=0
+FORCE_TTY=0
+IS_DAEMON_WORKER=0
+
+if [[ -f "$CONFIG_FILE" ]]; then
+    # shellcheck disable=SC1090
+    source "$CONFIG_FILE"
+fi
+
+# Detected CPU topology (populated by detect_cpu_topology).
+CPU_MODEL=""
+CPU_ASM="auto"
+PHYS_CORES=0
+LOGICAL_CPUS=0
+L3_BYTES=0
+L3_MIB=0
+L3_MAX_THREADS=0
+declare -a CORE_PRIMARIES=()   # Primary logical CPU per physical core (e.g. 0 1 2 3 4 5)
+declare -a CORE_SIBLINGS=()    # SMT sibling per physical core (e.g. 6 7 8 9 10 11, or -1)
+declare -a ALL_LOGICAL_LIST=() # All online logical CPUs sorted numerically
+
+# Computed optimal profile for the active thread count (populated by compute_optimal_config).
+OPT_THREADS=0
+OPT_AFFINITY_HEX=""
+OPT_CPU_LIST=""
+OPT_RX_JSON=""
+OPT_TIER=""
+OPT_PRIORITY=2
+OPT_NICE=0
+OPT_USE_1GB=0
+OPT_NO_YIELD=0
+OPT_STRATEGY_NOTE=""
+OPT_SOURCE="topology"
+
+# Lifecycle guards (prevent double cleanup or orphaned XMRig processes).
+CLEANUP_DONE=0
+ACTIVE_CHILD_PID=0
+
+# Candidate interfering systemd units. Only units that exist on this host AND
+# are currently active or enabled will ever be touched.
+readonly SYSTEM_INTERFERING_SERVICES=(
+    docker.service
+    docker.socket
+    containerd.service
+    power-profiles-daemon.service
+    bluetooth.service
+    ollama.service
+    libvirtd.service
+    cups.service
+    cups-browsed.service
+    avahi-daemon.service
+    avahi-daemon.socket
+    ananicy-cpp.service
+    earlyoom.service
+    thermald.service
+    irqbalance.service
+)
+
+readonly SYSTEM_INTERFERING_TIMERS=(
+    fstrim.timer
+    systemd-tmpfiles-clean.timer
+    archlinux-keyring-wkd-sync.timer
+    shadow.timer
+    man-db.timer
+    plocate-updatedb.timer
+    updatedb.timer
+    reflector.timer
+    paccache.timer
+    snapper-timeline.timer
+    snapper-cleanup.timer
+)
+
+readonly USER_INTERFERING_SERVICES=(
+    apollo.service
+    gemini-mobile-chat.service
+    gvfs-metadata.service
+    localsearch-3.service
+    tracker-miner-fs-3.service
+)
+
+
+# ==============================================================================
+#  2. TERMINAL PALETTE, LOGGING & DESKTOP BRIDGES
+# ==============================================================================
+
+# YoRHa 24-bit ANSI palette (disabled automatically when stdout is piped).
+if [[ -t 1 ]]; then
+    C_RESET=$'\033[0m'
+    C_BOLD=$'\033[1m'
+    C_GOLD=$'\033[38;2;200;168;106m'
+    C_CYAN=$'\033[38;2;79;200;200m'
+    C_AMBER=$'\033[38;2;200;144;64m'
+    C_RED=$'\033[38;2;214;93;93m'
+    C_GREEN=$'\033[38;2;126;198;153m'
+    C_FG=$'\033[38;2;220;220;232m'
+    C_MUTED=$'\033[38;2;122;122;142m'
+else
+    C_RESET="" C_BOLD="" C_GOLD="" C_CYAN="" C_AMBER="" C_RED="" C_GREEN="" C_FG="" C_MUTED=""
+fi
+
+line_rule()   { printf "%b────────────────────────────────────────────────────────────────────────────%b\n" "$C_MUTED" "$C_RESET"; }
+section_hdr() { printf "\n%b◈ %s%b\n" "${C_GOLD}${C_BOLD}" "$1" "$C_RESET"; line_rule; }
+log_info()    { printf "  %b▸%b %s\n" "$C_CYAN" "$C_RESET" "$*"; }
+log_ok()      { printf "  %b✓%b %s\n" "$C_GREEN" "$C_RESET" "$*"; }
+log_warn()    { printf "  %b!%b %b%s%b\n" "$C_AMBER" "$C_RESET" "$C_AMBER" "$*" "$C_RESET"; }
+log_err()     { printf "  %b✗%b %b%s%b\n" "$C_RED" "$C_RESET" "$C_RED" "$*" "$C_RESET" >&2; }
+
+# Run a command in the original user's desktop session (even when we are root).
+run_as_user() {
+    if [[ $EUID -eq 0 && "$ORIG_USER" != "root" ]]; then
+        sudo -u "$ORIG_USER" \
+            XDG_RUNTIME_DIR="$ORIG_RUNTIME_DIR" \
+            DBUS_SESSION_BUS_ADDRESS="$ORIG_DBUS_ADDR" \
+            WAYLAND_DISPLAY="$ORIG_WAYLAND" \
+            HYPRLAND_INSTANCE_SIGNATURE="$ORIG_HYPR_SIG" \
+            "$@"
+    else
+        "$@"
+    fi
+}
+
+# Send a Mako/libnotify desktop notification as the desktop user.
+notify_desktop() {
+    local summary="$1" body="$2" urgency="${3:-normal}"
+    command -v notify-send >/dev/null 2>&1 || return 0
+    run_as_user notify-send -a "XMRIG-BLADE" -u "$urgency" "$summary" "$body" >/dev/null 2>&1 || true
+}
+
+# Trigger an immediate refresh of the custom:xmrig module in yorhabar (best-effort).
+signal_yorhabar() {
+    pkill "-RTMIN+${YORHABAR_SIGNAL}" -x yorhabar >/dev/null 2>&1 || true
+}
+
+# Copy text to the Wayland clipboard via wl-copy (best-effort).
+copy_clipboard() {
+    local text="$1"
+    command -v wl-copy >/dev/null 2>&1 || return 1
+    printf '%s' "$text" | run_as_user wl-copy >/dev/null 2>&1
+}
+
+# Return ownership of newly created user state/result files when running as root.
+ensure_owned_by_user() {
+    local path="$1"
+    if [[ $EUID -eq 0 && "$ORIG_USER" != "root" && -e "$path" ]]; then
+        chown -R "${ORIG_USER}:${ORIG_USER}" "$path" 2>/dev/null || true
+    fi
+}
+
+
+# ==============================================================================
+#  3. STRICT INTERACTIVE INPUT ENGINE
+# ==============================================================================
+#  Why this exists:
+#    Standard `read -r` echoes raw ANSI escape codes like `^[[A` when the user
+#    presses arrow keys, Home/End, or function keys, and `read -n 1` leaks the
+#    remaining `[A` bytes into subsequent prompts.
+#
+#  How it works:
+#    On interactive TTYs (`-t 0`), every prompt reads silently one character at
+#    a time (`IFS= read -rsn1`), drains and discards any multi-byte ANSI escape
+#    sequence after ESC (`\x1b`), and ONLY accepts/echoes characters explicitly
+#    allowed by that prompt. On non-TTY stdin (pipes/tests), it falls back to
+#    normal line-based reads with strict validation.
+
+# Consume any remaining bytes of an ANSI escape sequence (arrows, F-keys, etc.)
+# immediately after reading `\x1b`. Returns 0 if a sequence was drained, 1 if it
+# was a bare Escape keypress.
+drain_escape_sequence() {
+    local next="" seq_ch=""
+    # Short timeout distinguishes multi-byte key sequences from bare ESC.
+    if ! IFS= read -rsn1 -t 0.02 next; then
+        return 1
+    fi
+    case "$next" in
+        "[")
+            # CSI sequence: parameters (0x30-0x3F), intermediates (0x20-0x2F), final byte (0x40-0x7E)
+            while IFS= read -rsn1 -t 0.02 seq_ch; do
+                case "$seq_ch" in
+                    [@-~]) break ;;
+                esac
+            done
+            ;;
+        "O")
+            # SS3 sequence (e.g. F1-F4 or application-mode arrows): one trailing char
+            IFS= read -rsn1 -t 0.02 seq_ch || true
+            ;;
+        *)
+            # Alt+<key> or other 2-byte ESC sequence: drain any leftover burst
+            while IFS= read -rsn1 -t 0.01 seq_ch; do :; done
+            ;;
+    esac
+    return 0
+}
+
+# Prompt for an integer in [min..max] with optional single-letter command (e.g. 'm').
+# Rejects arrows, symbols, and all unexpected letters without echoing them.
+# Usage: prompt_thread_input <out_var> <prompt_label> <min> <max> <default> [extra_key]
+prompt_thread_input() {
+    local -n _out="$1"
+    local label="$2" min="$3" max="$4" default_val="$5" extra_key="${6:-}"
+    local max_digits="${#max}"
+
+    # Non-interactive pipe fallback (used by automated tests / scripts)
+    if [[ ! -t 0 ]]; then
+        local raw=""
+        printf "\n  %b◈ %s%b " "$C_GOLD" "$label" "$C_RESET"
+        IFS= read -r raw || exit 0
+        raw="${raw//[[:space:]]/}"
+        if [[ -z "$raw" ]]; then
+            _out="$default_val"
+            return 0
+        fi
+        if [[ -n "$extra_key" && "${raw,,}" == "${extra_key,,}" ]]; then
+            _out="${extra_key,,}"
+            return 0
+        fi
+        if [[ "$raw" =~ ^[0-9]+$ ]] && (( raw >= min && raw <= max )); then
+            _out="$raw"
+            return 0
+        fi
+        log_err "Invalid input '${raw}'. Expected ${min}-${max}."
+        exit 1
+    fi
+
+    # Interactive strict character-filtered reader
+    while true; do
+        printf "\n  %b◈ %s%b " "$C_GOLD" "$label" "$C_RESET"
+        local buf="" ch=""
+        while true; do
+            IFS= read -rsn1 ch || exit 0
+
+            # 1. Arrow keys, F-keys, Home/End, Esc -> drain & discard completely
+            if [[ "$ch" == $'\x1b' ]]; then
+                drain_escape_sequence || true
+                continue
+            fi
+
+            # 2. Enter -> submit buffer (or default if empty)
+            if [[ -z "$ch" || "$ch" == $'\n' || "$ch" == $'\r' ]]; then
+                if [[ -z "$buf" ]]; then
+                    printf "%b%s%b\n" "$C_CYAN" "$default_val" "$C_RESET"
+                    _out="$default_val"
+                    return 0
+                fi
+                # Validate numeric range before accepting
+                local num=$(( 10#$buf ))
+                if (( num >= min && num <= max )); then
+                    printf "\n"
+                    _out="$num"
+                    return 0
+                fi
+                printf "\n"
+                log_err "Out of range: enter a number between ${min} and ${max}."
+                break
+            fi
+
+            # 3. Backspace / Delete -> remove last typed character
+            if [[ "$ch" == $'\x7f' || "$ch" == $'\b' ]]; then
+                if [[ -n "$buf" ]]; then
+                    buf="${buf%?}"
+                    printf "\b \b"
+                fi
+                continue
+            fi
+
+            # 4. Optional single-key shortcut (e.g. 'm' for matrix), only when buffer is empty
+            if [[ -n "$extra_key" && -z "$buf" && "${ch,,}" == "${extra_key,,}" ]]; then
+                printf "%b%s%b\n" "$C_CYAN" "${extra_key,,}" "$C_RESET"
+                _out="${extra_key,,}"
+                return 0
+            fi
+
+            # 5. Strict digit filter (only 0-9, capped to max_digits)
+            if [[ "$ch" =~ ^[0-9]$ ]]; then
+                if (( ${#buf} < max_digits )); then
+                    # Disallow leading zero
+                    if [[ -z "$buf" && "$ch" == "0" ]]; then
+                        continue
+                    fi
+                    buf+="$ch"
+                    printf "%s" "$ch"
+                fi
+                continue
+            fi
+
+            # 6. Any other key -> silently ignored
+        done
+    done
+}
+
+# Prompt for a single valid key from an explicit allowlist (case-insensitive).
+# Arrows and any non-allowlisted key are completely ignored.
+# Usage: prompt_single_choice <out_var> <prompt_label> <allowed_chars> <default_char>
+prompt_single_choice() {
+    local -n _out="$1"
+    local label="$2" allowed="$3" default_ch="$4"
+
+    if [[ ! -t 0 ]]; then
+        local raw=""
+        printf "\n  %b◈ %s%b " "$C_GOLD" "$label" "$C_RESET"
+        IFS= read -r raw || exit 0
+        raw="${raw//[[:space:]]/}"
+        [[ -z "$raw" ]] && raw="$default_ch"
+        raw="${raw,,}"
+        if [[ ${#raw} -eq 1 && "$allowed" == *"$raw"* ]]; then
+            _out="$raw"
+            return 0
+        fi
+        log_err "Invalid choice '${raw}'. Allowed: ${allowed}"
+        exit 1
+    fi
+
+    printf "\n  %b◈ %s%b " "$C_GOLD" "$label" "$C_RESET"
+    local ch=""
+    while true; do
+        IFS= read -rsn1 ch || exit 0
+        if [[ "$ch" == $'\x1b' ]]; then
+            drain_escape_sequence || true
+            continue
+        fi
+        if [[ -z "$ch" || "$ch" == $'\n' || "$ch" == $'\r' ]]; then
+            printf "%b%s%b\n" "$C_CYAN" "$default_ch" "$C_RESET"
+            _out="$default_ch"
+            return 0
+        fi
+        local lower="${ch,,}"
+        if [[ "$allowed" == *"$lower"* ]]; then
+            printf "%b%s%b\n" "$C_CYAN" "$lower" "$C_RESET"
+            _out="$lower"
+            return 0
+        fi
+        # Everything else silently ignored
+    done
+}
+
+# Strict yes/no confirmation: ONLY accepts y/Y, n/N, or Enter (default 'n').
+# Returns 0 for yes, 1 for no.
+prompt_yes_no() {
+    local label="$1" default_ans="${2:-n}"
+    local ans=""
+    prompt_single_choice ans "$label" "yn" "$default_ans"
+    [[ "$ans" == "y" ]]
+}
+
+# Hold Ghostty open ONLY when launched via Katana (`KATANA_TTY=1`), and ONLY
+# close on Enter or 'q' (ignoring arrow keys so no escape garbage leaks out).
+prompt_wait_close() {
+    [[ "${KATANA_TTY:-0}" == "1" && -t 0 ]] || return 0
+    printf "\n  %bPress Enter or 'q' to close...%b " "$C_MUTED" "$C_RESET"
+    local ch=""
+    while true; do
+        IFS= read -rsn1 ch || break
+        if [[ "$ch" == $'\x1b' ]]; then
+            drain_escape_sequence || true
+            continue
+        fi
+        if [[ -z "$ch" || "$ch" == $'\n' || "$ch" == $'\r' || "${ch,,}" == "q" ]]; then
+            printf "\n"
+            break
+        fi
+    done
+}
+
+
+# ==============================================================================
+#  4. HARDWARE, TOPOLOGY & SENSOR PROBES
+# ==============================================================================
+
+# Populate CPU_MODEL, CPU_ASM, PHYS_CORES, LOGICAL_CPUS, CORE_PRIMARIES[],
+# CORE_SIBLINGS[], L3_MIB, and L3_MAX_THREADS from Linux sysfs.
+detect_cpu_topology() {
+    CPU_MODEL="$(awk -F: '/model name/{gsub(/^[ \t]+/, "", $2); print $2; exit}' /proc/cpuinfo)"
+    [[ -z "$CPU_MODEL" ]] && CPU_MODEL="Unknown x86_64 CPU"
+
+    local vendor
+    vendor="$(awk -F: '/vendor_id/{gsub(/^[ \t]+/, "", $2); print $2; exit}' /proc/cpuinfo)"
+    case "$vendor" in
+        AuthenticAMD) CPU_ASM="ryzen" ;;
+        GenuineIntel) CPU_ASM="intel" ;;
+        *)            CPU_ASM="auto" ;;
+    esac
+
+    # Collect online logical CPUs
+    local cpu_dir cpu
+    ALL_LOGICAL_LIST=()
+    for cpu_dir in /sys/devices/system/cpu/cpu[0-9]*; do
+        cpu="${cpu_dir##*cpu}"
+        if [[ -f "${cpu_dir}/online" ]] && [[ "$(cat "${cpu_dir}/online")" == "0" ]]; then
+            continue
+        fi
+        ALL_LOGICAL_LIST+=("$cpu")
+    done
+    mapfile -t ALL_LOGICAL_LIST < <(printf '%s\n' "${ALL_LOGICAL_LIST[@]}" | sort -n)
+    LOGICAL_CPUS="${#ALL_LOGICAL_LIST[@]}"
+
+    # Group logical CPUs by (physical_package_id, core_id) to separate
+    # physical primaries from their SMT siblings.
+    declare -A core_map=()
+    local -a core_keys=()
+    local pkg core key
+    for cpu in "${ALL_LOGICAL_LIST[@]}"; do
+        pkg="0"; core="$cpu"
+        [[ -r "/sys/devices/system/cpu/cpu${cpu}/topology/physical_package_id" ]] && \
+            pkg="$(cat "/sys/devices/system/cpu/cpu${cpu}/topology/physical_package_id")"
+        [[ -r "/sys/devices/system/cpu/cpu${cpu}/topology/core_id" ]] && \
+            core="$(cat "/sys/devices/system/cpu/cpu${cpu}/topology/core_id")"
+        key=$(printf "%04d:%04d" "$pkg" "$core")
+        if [[ -z "${core_map[$key]+x}" ]]; then
+            core_map[$key]="$cpu"
+            core_keys+=("$key")
+        else
+            core_map[$key]="${core_map[$key]} $cpu"
+        fi
+    done
+
+    mapfile -t core_keys < <(printf '%s\n' "${core_keys[@]}" | sort)
+    PHYS_CORES="${#core_keys[@]}"
+    CORE_PRIMARIES=()
+    CORE_SIBLINGS=()
+
+    local -a members=()
+    for key in "${core_keys[@]}"; do
+        read -r -a members <<< "${core_map[$key]}"
+        CORE_PRIMARIES+=("${members[0]}")
+        CORE_SIBLINGS+=("${members[1]:--1}")
+    done
+
+    # Read L3 cache size to determine RandomX's 2 MiB-per-thread ceiling
+    L3_BYTES=0
+    local idx raw num unit
+    for idx in /sys/devices/system/cpu/cpu0/cache/index*; do
+        [[ -r "${idx}/level" && -r "${idx}/size" ]] || continue
+        if [[ "$(cat "${idx}/level")" == "3" ]]; then
+            raw="$(tr -d ' \t\r\n' < "${idx}/size")"
+            num="${raw%[KMGkmg]}"
+            unit="${raw#$num}"
+            case "${unit^^}" in
+                K) L3_BYTES=$((num * 1024)) ;;
+                M) L3_BYTES=$((num * 1024 * 1024)) ;;
+                G) L3_BYTES=$((num * 1024 * 1024 * 1024)) ;;
+                *) L3_BYTES="$num" ;;
+            esac
+            break
+        fi
+    done
+
+    if (( L3_BYTES > 0 )); then
+        L3_MIB=$((L3_BYTES / 1024 / 1024))
+        L3_MAX_THREADS=$((L3_MIB / 2))
+        (( L3_MAX_THREADS < 1 )) && L3_MAX_THREADS=1
+        (( L3_MAX_THREADS > LOGICAL_CPUS )) && L3_MAX_THREADS="$LOGICAL_CPUS"
+    else
+        L3_MIB=0
+        L3_MAX_THREADS="$PHYS_CORES"
+    fi
+}
+
+# Read CPU die temperature (°C) from k10temp / zenpower / coretemp hwmon.
+read_cpu_temp_c() {
+    local hw name temp_raw
+    for hw in /sys/class/hwmon/hwmon*; do
+        [[ -r "${hw}/name" && -r "${hw}/temp1_input" ]] || continue
+        name="$(cat "${hw}/name")"
+        if [[ "$name" == "k10temp" || "$name" == "coretemp" || "$name" == "zenpower" ]]; then
+            temp_raw="$(cat "${hw}/temp1_input" 2>/dev/null || echo "")"
+            if [[ -n "$temp_raw" ]]; then
+                awk "BEGIN { printf \"%.1f\", $temp_raw / 1000.0 }"
+                return 0
+            fi
+        fi
+    done
+    echo "n/a"
+}
+
+# Read RAPL package energy counter (microjoules) — requires root on Linux.
+read_rapl_uj()     { [[ -r /sys/class/powercap/intel-rapl:0/energy_uj ]] && cat /sys/class/powercap/intel-rapl:0/energy_uj 2>/dev/null || echo ""; }
+read_rapl_max_uj() { [[ -r /sys/class/powercap/intel-rapl:0/max_energy_range_uj ]] && cat /sys/class/powercap/intel-rapl:0/max_energy_range_uj 2>/dev/null || echo "0"; }
+read_governor()    { [[ -r /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ]] && cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor || echo "unknown"; }
+
+
+# ==============================================================================
+#  5. CPU OFFSET & CACHED-WINNER PROFILE ENGINE
+# ==============================================================================
+
+# Convert a list of logical CPU IDs into an XMRig hex affinity bitmask (e.g. 0x83f).
+cpus_to_mask_hex() {
+    local mask=0 c
+    for c in "$@"; do
+        (( c >= 0 )) && mask=$(( mask | (1 << c) ))
+    done
+    printf "0x%x" "$mask"
+}
+
+# Convert a list of logical CPU IDs into a JSON array string (e.g. [0, 1, 2, 3]).
+cpus_to_json_array() {
+    local out="[" first=1 c
+    for c in "$@"; do
+        (( first )) || out+=", "
+        out+="$c"
+        first=0
+    done
+    printf "%s]" "$out"
+}
+
+# Look up the most recent benchmarked winner for N threads (returns TSV line).
+lookup_cached_winner() {
+    local n="$1"
+    [[ -r "$BEST_PROFILES_FILE" ]] || return 1
+    awk -F'\t' -v n="$n" '$1 == n { line=$0 } END { if (line != "") print line }' "$BEST_PROFILES_FILE"
+}
+
+# Persist the winning layout for N threads into ~/.local/state/xmrig-blade/best-profiles.tsv.
+save_cached_winner() {
+    local n="$1" mask="$2" cpu_list="$3" no_yield="$4" mean_hs="$5" avg_w="$6" hs_w="$7" max_c="$8" layout="$9"
+    mkdir -p "$STATE_DIR"
+    if [[ ! -f "$BEST_PROFILES_FILE" ]]; then
+        printf "threads\tmask\tcpu_list\tno_yield\tmean_hs\tavg_watts\ths_per_watt\tmax_c\tlayout\ttimestamp\n" > "$BEST_PROFILES_FILE"
+    fi
+    local tmp="${BEST_PROFILES_FILE}.tmp.$$"
+    awk -F'\t' -v n="$n" 'NR==1 || $1 != n { print }' "$BEST_PROFILES_FILE" > "$tmp"
+    printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" \
+        "$n" "$mask" "$cpu_list" "$no_yield" "$mean_hs" "$avg_w" "$hs_w" "$max_c" "$layout" "$(date -Is)" >> "$tmp"
+    mv "$tmp" "$BEST_PROFILES_FILE"
+    ensure_owned_by_user "$STATE_DIR"
+}
+
+# Compute tail-offset logical CPU IDs for N threads into the caller's array.
+# Tail-offsetting keeps Core 0 (IRQs, timers, compositor) as uncontested as possible.
+compute_tail_offset_cpus() {
+    local n="$1"
+    local -n out_cpus="$2"
+    out_cpus=()
+    local i smt_needed
+
+    if (( n <= PHYS_CORES )); then
+        # Claim N highest physical cores (e.g. 5T -> [1,2,3,4,5], leaving Core 0 free)
+        local start_idx=$(( PHYS_CORES - n ))
+        for (( i = start_idx; i < PHYS_CORES; i++ )); do
+            out_cpus+=("${CORE_PRIMARIES[$i]}")
+        done
+    else
+        # Claim all physical cores, then add SMT siblings from the highest cores down
+        # (e.g. 7T -> [0..5,11] 0x83f; 8T -> [0..5,10,11] 0xc3f)
+        for (( i = 0; i < PHYS_CORES; i++ )); do
+            out_cpus+=("${CORE_PRIMARIES[$i]}")
+        done
+        smt_needed=$(( n - PHYS_CORES ))
+        for (( i = PHYS_CORES - 1; i >= 0 && smt_needed > 0; i-- )); do
+            if (( CORE_SIBLINGS[i] >= 0 )); then
+                out_cpus+=("${CORE_SIBLINGS[$i]}")
+                (( smt_needed-- ))
+            fi
+        done
+    fi
+
+    mapfile -t out_cpus < <(printf '%s\n' "${out_cpus[@]}" | sort -n)
+}
+
+# Assign tier name, priority, nice, 1GB hugepages, and yield flags for N threads.
+compute_tier_tuning() {
+    local n="$1"
+
+    if (( n <= PHYS_CORES - 3 )); then
+        OPT_TIER="STEALTH"
+        OPT_PRIORITY=1; OPT_NICE=0; OPT_USE_1GB=0; OPT_NO_YIELD=0
+        OPT_STRATEGY_NOTE="Tail-offset physical cores; Cores 0..$((PHYS_CORES - n - 1)) completely free for OS"
+    elif (( n < PHYS_CORES )); then
+        OPT_TIER="WORKSTATION"
+        OPT_PRIORITY=2; OPT_NICE=-5; OPT_USE_1GB=1; OPT_NO_YIELD=0
+        OPT_STRATEGY_NOTE="Tail-offset physical cores; Core 0 (IRQs/Hyprland) completely isolated"
+    elif (( n == PHYS_CORES )); then
+        OPT_TIER="PURE-PHYSICAL"
+        OPT_PRIORITY=3; OPT_NICE=-10; OPT_USE_1GB=1; OPT_NO_YIELD=0
+        OPT_STRATEGY_NOTE="1 thread/physical core, zero SMT contention, all SMT siblings free for OS bursts"
+    elif (( n <= L3_MAX_THREADS )); then
+        OPT_TIER="PEAK-RANDOMX"
+        OPT_PRIORITY=$(( n == PHYS_CORES + 1 ? 3 : 4 ))
+        OPT_NICE=-10; OPT_USE_1GB=1; OPT_NO_YIELD=1
+        OPT_STRATEGY_NOTE="All ${PHYS_CORES} physical cores + $((n - PHYS_CORES)) tail-offset SMT sibling(s) inside ${L3_MIB}MiB L3 ceiling"
+    else
+        OPT_TIER="OVER-L3-SATURATED"
+        OPT_PRIORITY=2; OPT_NICE=-5; OPT_USE_1GB=1; OPT_NO_YIELD=0
+        OPT_STRATEGY_NOTE="Exceeds ${L3_MIB}MiB L3 ceiling (${L3_MAX_THREADS}T max for rx/0) — best for non-RandomX / algo-switching"
+    fi
+}
+
+# Master resolver: populates all OPT_* globals for N threads, preferring a cached
+# benchmark winner when `use_cache=1` and `--theoretical` is not set.
+compute_optimal_config() {
+    local n="$1" use_cache="${2:-1}"
+
+    OPT_THREADS="$n"
+    OPT_SOURCE="topology"
+
+    local -a selected_cpus=()
+    compute_tail_offset_cpus "$n" selected_cpus
+    OPT_CPU_LIST="${selected_cpus[*]}"
+    OPT_AFFINITY_HEX="$(cpus_to_mask_hex "${selected_cpus[@]}")"
+    OPT_RX_JSON="$(cpus_to_json_array "${selected_cpus[@]}")"
+    compute_tier_tuning "$n"
+
+    if (( use_cache == 1 && FORCE_THEORETICAL == 0 )); then
+        local cached=""
+        if cached="$(lookup_cached_winner "$n")" && [[ -n "$cached" ]]; then
+            local c_n c_mask c_cpus c_ny c_hs c_w c_hw c_temp c_layout c_ts
+            IFS=$'\t' read -r c_n c_mask c_cpus c_ny c_hs c_w c_hw c_temp c_layout c_ts <<< "$cached"
+            if [[ -n "$c_mask" && -n "$c_cpus" ]]; then
+                OPT_AFFINITY_HEX="$c_mask"
+                OPT_CPU_LIST="$c_cpus"
+                # shellcheck disable=SC2206
+                local arr=($c_cpus)
+                OPT_RX_JSON="$(cpus_to_json_array "${arr[@]}")"
+                OPT_NO_YIELD="${c_ny:-$OPT_NO_YIELD}"
+                OPT_SOURCE="benchmark (${c_layout}: ${c_hs} H/s, ${c_hw} H/W)"
+            fi
+        fi
+    fi
+}
+
+# Render a compact visual map of all physical cores and their SMT siblings.
+render_core_matrix() {
+    local cpu_list="$1"
+    declare -A active_cpu=()
+    local c i p s p_cell s_cell
+    for c in $cpu_list; do active_cpu[$c]=1; done
+
+    printf "  %bCORE MAP%b  " "$C_GOLD" "$C_RESET"
+    for (( i = 0; i < PHYS_CORES; i++ )); do
+        p="${CORE_PRIMARIES[$i]}"
+        s="${CORE_SIBLINGS[$i]}"
+        if [[ -n "${active_cpu[$p]+x}" ]]; then
+            p_cell="${C_CYAN}█P$(printf '%02d' "$p")${C_RESET}"
+        else
+            p_cell="${C_MUTED}░P$(printf '%02d' "$p")${C_RESET}"
+        fi
+        if (( s >= 0 )); then
+            if [[ -n "${active_cpu[$s]+x}" ]]; then
+                s_cell="${C_GOLD}▓S$(printf '%02d' "$s")${C_RESET}"
+            else
+                s_cell="${C_MUTED}·S$(printf '%02d' "$s")${C_RESET}"
+            fi
+            printf "[C%d:%b|%b] " "$i" "$p_cell" "$s_cell"
+        else
+            printf "[C%d:%b] " "$i" "$p_cell"
+        fi
+    done
+    printf "\n"
+    printf "            %b█ Primary pinned  ▓ SMT pinned  ░/· Free for OS/Hyprland%b\n" "$C_MUTED" "$C_RESET"
+}
+
+
+# ==============================================================================
+#  6. XMRIG COMMAND BUILDER & FORMATTED PRINTERS
+# ==============================================================================
+
+# Build the exact XMRig argv array for the current OPT_* settings.
+# Usage: build_xmrig_command_array <include_sudo 0|1> <include_nice 0|1> <out_array_name>
+build_xmrig_command_array() {
+    local include_sudo="${1:-0}" include_nice="${2:-1}"
+    local -n out_arr="$3"
+    out_arr=()
+
+    (( include_sudo )) && out_arr+=(sudo)
+    (( include_nice && OPT_NICE != 0 )) && out_arr+=(nice -n "$OPT_NICE")
+
+    out_arr+=(
+        "$XMRIG_BIN"
+        -o "$POOL_URL"
+        -u "$POOL_USER"
+        -p "$POOL_PASS"
+        -k
+        --threads="$OPT_THREADS"
+        --cpu-affinity="$OPT_AFFINITY_HEX"
+        --cpu-priority="$OPT_PRIORITY"
+        --asm="$CPU_ASM"
+        --donate-level="$DONATE_LEVEL"
+    )
+    (( OPT_USE_1GB ))  && out_arr+=(--randomx-1gb-pages)
+    (( OPT_NO_YIELD )) && out_arr+=(--cpu-no-yield)
+    [[ "$ALGO" != "rx/0" && -n "$ALGO" ]] && out_arr+=(-a "$ALGO")
+}
+
+# Shell-quote an argv list cleanly for display and clipboard copy.
+format_cmd_string() {
+    local out="" arg
+    for arg in "$@"; do
+        if [[ "$arg" =~ [[:space:]\"\'\\] ]]; then
+            out+=" $(printf '%q' "$arg")"
+        else
+            out+=" $arg"
+        fi
+    done
+    printf "%s" "${out# }"
+}
+
+# Print copy-pasteable XMRig commands (tuned, standard, stress, JSON) for N threads.
+print_commands_for_threads() {
+    local n="$1"
+    compute_optimal_config "$n" 1
+
+    section_hdr "GENERATED XMRIG COMMANDS // ${n} THREADS [${OPT_TIER}]"
+    printf "  %bStrategy:%b  %s\n" "$C_MUTED" "$C_RESET" "$OPT_STRATEGY_NOTE"
+    printf "  %bSource:%b    %s\n" "$C_MUTED" "$C_RESET" "$OPT_SOURCE"
+    printf "  %bAffinity:%b  %b%s%b  (CPUs: %s)\n" "$C_MUTED" "$C_RESET" "$C_CYAN" "$OPT_AFFINITY_HEX" "$C_RESET" "$OPT_CPU_LIST"
+    printf "  %bTuning:%b    priority=%d  nice=%d  1gb-pages=%s  no-yield=%s\n\n" \
+        "$C_MUTED" "$C_RESET" "$OPT_PRIORITY" "$OPT_NICE" \
+        "$( (( OPT_USE_1GB )) && echo on || echo off )" \
+        "$( (( OPT_NO_YIELD )) && echo on || echo off )"
+
+    render_core_matrix "$OPT_CPU_LIST"
+
+    local -a cmd_full=() cmd_clean=()
+    build_xmrig_command_array 1 1 cmd_full
+    build_xmrig_command_array 1 0 cmd_clean
+    local str_full str_clean str_bench
+    str_full="$(format_cmd_string "${cmd_full[@]}")"
+    str_clean="$(format_cmd_string "${cmd_clean[@]}")"
+    str_bench="sudo ${XMRIG_BIN} --stress --threads=${OPT_THREADS} --cpu-affinity=${OPT_AFFINITY_HEX} --asm=${CPU_ASM}$( (( OPT_USE_1GB )) && echo " --randomx-1gb-pages" )"
+
+    printf "\n  %b[1] OPTIMAL TUNED COMMAND (with nice priority):%b\n  %s\n" "$C_GOLD" "$C_RESET" "$str_full"
+    printf "\n  %b[2] STANDARD CLI COMMAND:%b\n  %s\n" "$C_CYAN" "$C_RESET" "$str_clean"
+    printf "\n  %b[3] OFFLINE STRESS BENCHMARK COMMAND:%b\n  %s\n" "$C_AMBER" "$C_RESET" "$str_bench"
+    printf "\n  %b[4] CONFIG.JSON CPU SNIPPET:%b\n" "$C_MUTED" "$C_RESET"
+    printf "  \"cpu\": { \"rx\": %s, \"priority\": %d, \"yield\": %s, \"huge-pages\": true, \"asm\": \"%s\" }\n" \
+        "$OPT_RX_JSON" "$OPT_PRIORITY" "$( (( OPT_NO_YIELD )) && echo false || echo true )" "$CPU_ASM"
+
+    if copy_clipboard "$str_full"; then
+        printf "\n"
+        log_ok "Copied optimal command [1] to Wayland clipboard!"
+        if [[ ! -t 0 ]]; then
+            notify_desktop "COMMAND COPIED" "${n}T [${OPT_TIER}] ${OPT_AFFINITY_HEX} copied to clipboard." "low"
+        fi
+    fi
+}
+
+# Print the full 1..LOGICAL_CPUS offset overview table.
+print_full_command_matrix() {
+    section_hdr "FULL CPU OFFSET MATRIX (1..${LOGICAL_CPUS} THREADS)"
+    printf "  %b%-3s %-17s %-8s %-26s %-4s %-4s %-3s %s%b\n" \
+        "$C_MUTED" "THR" "TIER" "AFFINITY" "PINNED CPUs" "PRIO" "1GB" "NY" "NOTES" "$C_RESET"
+    line_rule
+
+    local n col
+    for (( n = 1; n <= LOGICAL_CPUS; n++ )); do
+        compute_optimal_config "$n" 1
+        col="$C_FG"
+        [[ "$OPT_TIER" == "PURE-PHYSICAL" ]]     && col="$C_CYAN"
+        [[ "$OPT_TIER" == "PEAK-RANDOMX" ]]      && col="$C_GOLD"
+        [[ "$OPT_TIER" == "OVER-L3-SATURATED" ]] && col="$C_AMBER"
+        printf "  %b%-3d %-17s %-8s %-26s %-4d %-4s %-3s %s%b\n" \
+            "$col" "$n" "$OPT_TIER" "$OPT_AFFINITY_HEX" "[$OPT_CPU_LIST]" \
+            "$OPT_PRIORITY" "$( (( OPT_USE_1GB )) && echo yes || echo no )" \
+            "$( (( OPT_NO_YIELD )) && echo yes || echo no )" \
+            "$OPT_SOURCE" "$C_RESET"
+    done
+    printf "\n"
+    log_info "Run 'xmrig-blade --gen <N>' to inspect & copy the exact command for any thread count."
+}
+
+
+# ==============================================================================
+#  7. SYSTEMD SERVICE GUARD, HARDWARE TUNING & CLEANUP TRAP
+# ==============================================================================
+
+# Wrapper to invoke systemctl in either `system` or `user` scope uniformly.
+systemctl_in_scope() {
+    local scope="$1"; shift
+    if [[ "$scope" == "system" ]]; then
+        systemctl "$@"
+    else
+        run_as_user systemctl --user "$@"
+    fi
+}
+
+unit_is_loaded() {
+    local scope="$1" unit="$2"
+    [[ "$(systemctl_in_scope "$scope" show -p LoadState --value "$unit" 2>/dev/null || echo "not-found")" == "loaded" ]]
+}
+
+# Safety probes: avoid disrupting active tablet streaming or connected BT input.
+is_tablet_monitor_active() {
+    command -v hyprctl >/dev/null 2>&1 || return 1
+    run_as_user hyprctl -j monitors 2>/dev/null | jq -e 'any(.[]; .name == "TABLET" and (.disabled | not))' >/dev/null 2>&1
+}
+
+has_connected_bt_device() {
+    command -v bluetoothctl >/dev/null 2>&1 || return 1
+    [[ -n "$(bluetoothctl devices Connected 2>/dev/null || true)" ]]
+}
+
+# Discover all active or enabled interfering units across system & user scopes.
+# Populates `out_entries` with "scope|unit|was_enabled|was_active" records and
+# `out_skipped` with "scope|unit|reason" records for safety-protected services.
+scan_interfering_units() {
+    local -n out_entries="$1"
+    local -n out_skipped="$2"
+    out_entries=()
+    out_skipped=()
+
+    local u active enabled tablet_on=0 bt_connected=0
+    is_tablet_monitor_active && tablet_on=1
+    has_connected_bt_device  && bt_connected=1
+
+    # System services & timers
+    for u in "${SYSTEM_INTERFERING_SERVICES[@]}" "${SYSTEM_INTERFERING_TIMERS[@]}"; do
+        unit_is_loaded system "$u" || continue
+        active="$(systemctl is-active "$u" 2>/dev/null || echo "inactive")"
+        enabled="$(systemctl is-enabled "$u" 2>/dev/null || echo "static")"
+        [[ "$active" != "active" && "$active" != "activating" && "$enabled" != "enabled" ]] && continue
+
+        if [[ "$u" == "bluetooth.service" && ( $KEEP_BT -eq 1 || ( $bt_connected -eq 1 && $FORCE_BT -eq 0 ) ) ]]; then
+            out_skipped+=("system|$u|Bluetooth device connected (use --force-bt to stop)")
+            continue
+        fi
+        out_entries+=("system|$u|$enabled|$active")
+    done
+
+    # Any running xmrig systemd instances
+    local xu
+    while IFS= read -r xu; do
+        [[ -n "$xu" ]] || continue
+        active="$(systemctl is-active "$xu" 2>/dev/null || echo "inactive")"
+        enabled="$(systemctl is-enabled "$xu" 2>/dev/null || echo "static")"
+        out_entries+=("system|$xu|$enabled|$active")
+    done < <(systemctl list-units --type=service --state=running --plain --no-legend 'xmrig*.service' 2>/dev/null | awk '{print $1}')
+
+    # User services
+    for u in "${USER_INTERFERING_SERVICES[@]}"; do
+        unit_is_loaded user "$u" || continue
+        active="$(systemctl_in_scope user is-active "$u" 2>/dev/null || echo "inactive")"
+        enabled="$(systemctl_in_scope user is-enabled "$u" 2>/dev/null || echo "static")"
+        [[ "$active" != "active" && "$active" != "activating" && "$enabled" != "enabled" ]] && continue
+
+        if [[ "$u" == "apollo.service" && $tablet_on -eq 1 ]]; then
+            out_skipped+=("user|$u|TABLET monitor active — keeping Apollo alive")
+            continue
+        fi
+        out_entries+=("user|$u|$enabled|$active")
+    done
+}
+
+# Disable+stop an enabled unit, or stop a static/indirect active unit.
+stop_or_disable_unit() {
+    local scope="$1" unit="$2" was_en="$3"
+    local tag; tag=$(printf "[%-6s]" "$scope")
+    if [[ "$was_en" == "enabled" ]]; then
+        if systemctl_in_scope "$scope" disable --now "$unit" >/dev/null 2>&1; then
+            log_ok "Disabled & stopped ${tag} ${unit}"
+        else
+            systemctl_in_scope "$scope" stop "$unit" >/dev/null 2>&1 || true
+            log_warn "Stopped ${tag} ${unit} (disable returned non-zero)"
+        fi
+    else
+        systemctl_in_scope "$scope" stop "$unit" >/dev/null 2>&1 || true
+        log_ok "Stopped ${tag} ${unit}"
+    fi
+}
+
+# Restore a single unit to its exact prior enabled/active state.
+restore_unit() {
+    local scope="$1" unit="$2" was_en="$3" was_act="$4"
+    local tag; tag=$(printf "[%-6s]" "$scope")
+    local should_start=0
+    [[ "$was_act" == "active" || "$was_act" == "activating" ]] && should_start=1
+
+    if [[ "$was_en" == "enabled" ]]; then
+        if (( should_start )); then
+            systemctl_in_scope "$scope" enable --now "$unit" >/dev/null 2>&1 || true
+            log_ok "Re-enabled & started ${tag} ${unit}"
+        else
+            systemctl_in_scope "$scope" enable "$unit" >/dev/null 2>&1 || true
+            log_ok "Re-enabled ${tag} ${unit}"
+        fi
+    elif (( should_start )); then
+        systemctl_in_scope "$scope" start "$unit" >/dev/null 2>&1 || true
+        log_ok "Restarted ${tag} ${unit}"
+    fi
+}
+
+# Gracefully terminate ACTIVE_CHILD_PID (SIGTERM first so XMRig reverts MSRs).
+stop_child_xmrig() {
+    (( ACTIVE_CHILD_PID > 0 )) || return 0
+    if kill -0 "$ACTIVE_CHILD_PID" 2>/dev/null; then
+        kill -TERM "$ACTIVE_CHILD_PID" 2>/dev/null || true
+        local w
+        for w in $(seq 1 30); do
+            kill -0 "$ACTIVE_CHILD_PID" 2>/dev/null || break
+            sleep 0.2
+        done
+        if kill -0 "$ACTIVE_CHILD_PID" 2>/dev/null; then
+            kill -KILL "$ACTIVE_CHILD_PID" 2>/dev/null || true
+        fi
+        wait "$ACTIVE_CHILD_PID" 2>/dev/null || true
+    fi
+    ACTIVE_CHILD_PID=0
+}
+
+# Snapshot hardware & services, disable interfering units, and tune CPU/hugepages.
+isolate_system() {
+    (( NO_SERVICE_TOUCH )) && { log_warn "Service isolation skipped (--no-isolate)"; return 0; }
+
+    section_hdr "SYSTEMD ISOLATION & HARDWARE TUNING"
+
+    if [[ -s "$RESTORE_LEDGER" ]]; then
+        log_warn "Found an un-restored ledger at ${RESTORE_LEDGER}; preserving prior entries."
+    else
+        printf "scope\tunit\twas_enabled\twas_active\n" > "$RESTORE_LEDGER"
+    fi
+
+    # Snapshot current CPU governor, EPP, power-profile, and hugepages
+    local prev_gov prev_epp prev_pp prev_hp2m prev_hp1g
+    prev_gov="$(read_governor)"
+    prev_epp="$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || echo "")"
+    prev_pp="$(powerprofilesctl get 2>/dev/null || echo "")"
+    prev_hp2m="$(cat /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages 2>/dev/null || echo "0")"
+    prev_hp1g="$(cat /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages 2>/dev/null || echo "0")"
+
+    if [[ ! -f "$SYS_STATE_FILE" ]]; then
+        cat > "$SYS_STATE_FILE" <<EOF
+PREV_GOV=${prev_gov@Q}
+PREV_EPP=${prev_epp@Q}
+PREV_PP=${prev_pp@Q}
+PREV_HP2M=${prev_hp2m@Q}
+PREV_HP1G=${prev_hp1g@Q}
+EOF
+    fi
+
+    # Scan and stop/disable interfering units (ledger written BEFORE touching anything)
+    local -a targets=() skipped=()
+    scan_interfering_units targets skipped
+
+    local entry scope unit was_en was_act reason
+    for entry in "${skipped[@]}"; do
+        IFS='|' read -r scope unit reason <<< "$entry"
+        log_warn "Kept [${scope}] ${unit} — ${reason}"
+    done
+
+    if (( ${#targets[@]} == 0 )); then
+        log_ok "No active interfering systemd services or timers detected."
+    else
+        for entry in "${targets[@]}"; do
+            IFS='|' read -r scope unit was_en was_act <<< "$entry"
+            if ! grep -Fq "${scope}	${unit}	" "$RESTORE_LEDGER" 2>/dev/null; then
+                printf "%s\t%s\t%s\t%s\n" "$scope" "$unit" "$was_en" "$was_act" >> "$RESTORE_LEDGER"
+            fi
+        done
+        for entry in "${targets[@]}"; do
+            IFS='|' read -r scope unit was_en was_act <<< "$entry"
+            stop_or_disable_unit "$scope" "$unit" "$was_en"
+        done
+    fi
+
+    # Stop any stray xmrig process cleanly so MSR & hugepages are free
+    if pgrep -x xmrig >/dev/null 2>&1; then
+        log_info "Stopping existing xmrig process(es) gracefully (SIGTERM)..."
+        pkill -TERM -x xmrig 2>/dev/null || true
+        local w
+        for w in $(seq 1 20); do
+            pgrep -x xmrig >/dev/null 2>&1 || break
+            sleep 0.25
+        done
+        pgrep -x xmrig >/dev/null 2>&1 && pkill -KILL -x xmrig 2>/dev/null || true
+        log_ok "Cleared existing xmrig process(es)"
+    fi
+
+    # Lock governor & EPP to performance + ensure MSR kernel module is loaded
+    local p
+    for p in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        [[ -w "$p" ]] && echo performance > "$p" 2>/dev/null || true
+    done
+    for p in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+        [[ -w "$p" ]] && echo performance > "$p" 2>/dev/null || true
+    done
+    modprobe msr 2>/dev/null || true
+    log_ok "CPU governor & EPP locked to performance (was: ${prev_gov}/${prev_epp:-n/a})"
+
+    # Drop page caches briefly and pre-allocate 3×1GB + 1280×2MB hugepages
+    sync
+    echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+    if [[ -w /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages ]]; then
+        local cur1g; cur1g="$(cat /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages 2>/dev/null || echo 0)"
+        (( cur1g < 3 )) && echo 3 > /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages 2>/dev/null || true
+    fi
+    if [[ -w /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages ]]; then
+        local target_2m=$(( 128 + LOGICAL_CPUS * 4 ))
+        (( target_2m < 1280 )) && target_2m=1280
+        echo "$target_2m" > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages 2>/dev/null || true
+    fi
+    local got1g got2m
+    got1g="$(cat /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages 2>/dev/null || echo 0)"
+    got2m="$(cat /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages 2>/dev/null || echo 0)"
+    log_ok "Hugepages ready: ${got1g}×1GB + ${got2m}×2MB (saved prior: ${prev_hp1g}×1GB + ${prev_hp2m}×2MB)"
+}
+
+# Restore every hardware setting and systemd unit recorded in the ledgers.
+restore_system() {
+    # Block signals during restoration so a double Ctrl+C cannot leave services off
+    trap '' INT TERM HUP
+
+    if (( ACTIVE_CHILD_PID > 0 )); then
+        log_info "Stopping XMRig (PID ${ACTIVE_CHILD_PID}) gracefully so MSR registers revert..."
+        stop_child_xmrig
+    fi
+
+    [[ -n "$TMP_WORK_DIR" && -d "$TMP_WORK_DIR" ]] && rm -rf "$TMP_WORK_DIR" 2>/dev/null || true
+    [[ ! -f "$RESTORE_LEDGER" && ! -f "$SYS_STATE_FILE" ]] && return 0
+
+    section_hdr "RESTORING SYSTEMD SERVICES & HARDWARE STATE"
+
+    # 1. Restore hugepages, governor, and EPP
+    local PREV_GOV="" PREV_EPP="" PREV_PP="" PREV_HP2M="" PREV_HP1G=""
+    if [[ -f "$SYS_STATE_FILE" ]]; then
+        # shellcheck disable=SC1090
+        source "$SYS_STATE_FILE"
+        [[ -n "$PREV_HP2M" && -w /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages ]] && \
+            echo "$PREV_HP2M" > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages 2>/dev/null || true
+        [[ -n "$PREV_HP1G" && -w /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages ]] && \
+            echo "$PREV_HP1G" > /sys/kernel/mm/hugepages/hugepages-1048576kB/nr_hugepages 2>/dev/null || true
+        log_ok "Restored hugepages (${PREV_HP1G:-0}×1GB, ${PREV_HP2M:-0}×2MB)"
+
+        local p
+        if [[ -n "$PREV_GOV" && "$PREV_GOV" != "unknown" ]]; then
+            for p in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [[ -w "$p" ]] && echo "$PREV_GOV" > "$p" 2>/dev/null || true
+            done
+        fi
+        if [[ -n "$PREV_EPP" ]]; then
+            for p in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+                [[ -w "$p" ]] && echo "$PREV_EPP" > "$p" 2>/dev/null || true
+            done
+        fi
+        log_ok "Restored CPU governor/EPP (${PREV_GOV:-n/a}/${PREV_EPP:-n/a})"
+    fi
+
+    # 2. Re-enable & start units in REVERSE order (dependencies first: containerd -> docker)
+    local restored_count=0
+    if [[ -f "$RESTORE_LEDGER" ]]; then
+        local -a rows=()
+        mapfile -t rows < <(tail -n +2 "$RESTORE_LEDGER" | tac)
+        local row scope unit was_en was_act
+        for row in "${rows[@]}"; do
+            [[ -n "$row" ]] || continue
+            IFS=$'\t' read -r scope unit was_en was_act <<< "$row"
+            restore_unit "$scope" "$unit" "$was_en" "$was_act"
+            (( restored_count++ ))
+        done
+    fi
+
+    # 3. Restore active power-profiles-daemon profile once the daemon is back
+    if [[ -n "$PREV_PP" ]] && command -v powerprofilesctl >/dev/null 2>&1; then
+        sleep 0.3
+        powerprofilesctl set "$PREV_PP" >/dev/null 2>&1 || true
+    fi
+
+    rm -f "$RESTORE_LEDGER" "$SYS_STATE_FILE"
+    notify_desktop "SYSTEM RESTORED" "Re-enabled ${restored_count} systemd unit(s) and restored hugepages/governor." "low"
+}
+
+# Locate the native YoRHa GTK4 overlay binary (`xmrig-blade-ui`).
+resolve_ui_bin() {
+    if command -v xmrig-blade-ui >/dev/null 2>&1; then
+        command -v xmrig-blade-ui
+        return 0
+    fi
+    if [[ -x "${ORIG_HOME}/.cargo/bin/xmrig-blade-ui" ]]; then
+        echo "${ORIG_HOME}/.cargo/bin/xmrig-blade-ui"
+        return 0
+    fi
+    return 1
+}
+
+# Create a single-path executable SUDO_ASKPASS helper in $XDG_RUNTIME_DIR.
+# Prefers our native YoRHa GTK4 askpass (`xmrig-blade-ui --askpass`), falling back to zenity.
+prepare_askpass_helper() {
+    local helper="${ORIG_RUNTIME_DIR}/xmrig-blade-askpass"
+    local ui_bin=""
+    mkdir -p "$ORIG_RUNTIME_DIR" 2>/dev/null || true
+
+    if ui_bin="$(resolve_ui_bin)"; then
+        cat > "$helper" <<EOF
+#!/usr/bin/env bash
+export XDG_RUNTIME_DIR=${ORIG_RUNTIME_DIR@Q}
+export DBUS_SESSION_BUS_ADDRESS=${ORIG_DBUS_ADDR@Q}
+export WAYLAND_DISPLAY=${ORIG_WAYLAND@Q}
+export HYPRLAND_INSTANCE_SIGNATURE=${ORIG_HYPR_SIG@Q}
+exec ${ui_bin@Q} --askpass "\$@"
+EOF
+    elif command -v zenity >/dev/null 2>&1; then
+        cat > "$helper" <<EOF
+#!/usr/bin/env bash
+export XDG_RUNTIME_DIR=${ORIG_RUNTIME_DIR@Q}
+export WAYLAND_DISPLAY=${ORIG_WAYLAND@Q}
+exec zenity --password --title="YORHA // XMRIG-BLADE"
+EOF
+    else
+        return 1
+    fi
+    chmod 700 "$helper"
+    echo "$helper"
+}
+
+# Idempotent EXIT/signal trap handler; also ensures terminal echo is restored.
+cleanup_handler() {
+    (( CLEANUP_DONE )) && return 0
+    CLEANUP_DONE=1
+    [[ -t 0 ]] && stty echo 2>/dev/null || true
+    restore_system
+    if (( IS_DAEMON_WORKER )); then
+        rm -f "$DAEMON_PID_FILE" "$DAEMON_STATE_FILE" 2>/dev/null || true
+        signal_yorhabar
+    fi
+}
+
+trap cleanup_handler EXIT
+trap 'printf "\n"; log_warn "Signal received — shutting down cleanly..."; exit 130' INT TERM HUP
+
+# Re-exec via sudo when root privileges are required, forwarding all user env
+# vars and active CLI options cleanly. Automatically uses `sudo -A` with the
+# YoRHa GTK4 askpass dialog when running without a TTY (or XMRIG_BLADE_ASKPASS=1).
+require_root_or_reexec() {
+    [[ $EUID -eq 0 ]] && return 0
+
+    local -a passthrough=("$@")
+    (( BENCH_USE_POOL ))    && passthrough+=(--pool-bench)
+    (( KEEP_BT ))           && passthrough+=(--keep-bt)
+    (( FORCE_BT ))          && passthrough+=(--force-bt)
+    (( NO_SERVICE_TOUCH ))  && passthrough+=(--no-isolate)
+    (( FORCE_THEORETICAL )) && passthrough+=(--theoretical)
+    passthrough+=(--pool "$POOL_URL" --user "$POOL_USER" --pass "$POOL_PASS" --algo "$ALGO")
+    passthrough+=(--warmup "$BENCH_WARMUP" --duration "$BENCH_DURATION")
+
+    local -a env_fwd=(
+        XMRIG_BLADE_USER="$ORIG_USER"
+        XMRIG_BLADE_UID="$ORIG_UID"
+        XMRIG_BLADE_HOME="$ORIG_HOME"
+        XMRIG_BLADE_RUNTIME_DIR="$ORIG_RUNTIME_DIR"
+        XMRIG_BLADE_DBUS="$ORIG_DBUS_ADDR"
+        XMRIG_BLADE_WAYLAND="$ORIG_WAYLAND"
+        XMRIG_BLADE_HYPR_SIG="$ORIG_HYPR_SIG"
+        XMRIG_BLADE_ASKPASS="${XMRIG_BLADE_ASKPASS:-0}"
+        KATANA_TTY="${KATANA_TTY:-0}"
+    )
+
+    # Non-TTY or GUI-triggered elevation -> graphical SUDO_ASKPASS (`sudo -A`)
+    if [[ ! -t 0 || "${XMRIG_BLADE_ASKPASS:-0}" == "1" ]]; then
+        CLEANUP_DONE=1
+        if sudo -n true 2>/dev/null; then
+            exec sudo -n "${env_fwd[@]}" "$SCRIPT_PATH" "${passthrough[@]}"
+        fi
+        local askpass_helper=""
+        if ! askpass_helper="$(prepare_askpass_helper)"; then
+            log_err "Graphical sudo elevation requested, but neither xmrig-blade-ui nor zenity was found."
+            notify_desktop "ELEVATION FAILED" "Install xmrig-blade-ui or zenity for graphical sudo." "critical"
+            exit 1
+        fi
+        local err_log="${ORIG_RUNTIME_DIR}/xmrig-blade-sudo.$$.err"
+        SUDO_ASKPASS="$askpass_helper" sudo -A \
+            "${env_fwd[@]}" \
+            "$SCRIPT_PATH" "${passthrough[@]}" 2>"$err_log"
+        local rc=$?
+        if (( rc != 0 )); then
+            if grep -qiE 'password|askpass|authentication|not allowed|sorry|incorrect' "$err_log" 2>/dev/null; then
+                notify_desktop "AUTHORIZATION CANCELLED" "Sudo elevation was cancelled or failed." "critical"
+            fi
+            cat "$err_log" >&2 || true
+        fi
+        rm -f "$err_log"
+        exit "$rc"
+    fi
+
+    printf "\n%b◈ Elevating privileges for MSR tuning, 1GB hugepages, RAPL & systemd isolation...%b\n" "$C_GOLD" "$C_RESET"
+    exec sudo "${env_fwd[@]}" "$SCRIPT_PATH" "${passthrough[@]}"
+}
+
+
+# ==============================================================================
+#  8. PURE-BASH BENCHMARK ENGINE (HTTP API + RAPL + SENSORS)
+# ==============================================================================
+
+find_free_port() {
+    local port
+    for port in $(seq 18820 18990); do
+        if ! ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(:|^)${port}$"; then
+            echo "$port"
+            return 0
+        fi
+    done
+    echo 18899
+}
+
+# Write a temporary XMRig JSON config tailored for one benchmark candidate.
+write_bench_json() {
+    local cfg_path="$1" port="$2" rx_json="$3" use_1gb="$4" no_yield="$5"
+    local yield_bool="true" pages1g_bool="false" rx_field="" pools_block=""
+    (( no_yield )) && yield_bool="false"
+    (( use_1gb ))  && pages1g_bool="true"
+    [[ -n "$rx_json" ]] && rx_field="\"rx\": ${rx_json},"
+
+    if (( BENCH_USE_POOL )); then
+        pools_block=$(cat <<EOF
+  "pools": [
+    {
+      "algo": "${ALGO}",
+      "url": "${POOL_URL}",
+      "user": "${POOL_USER}",
+      "pass": "${POOL_PASS}",
+      "enabled": true,
+      "keepalive": true
+    }
+  ],
+EOF
+)
+    fi
+
+    cat > "$cfg_path" <<EOF
+{
+  "autosave": false,
+  "colors": false,
+  "title": false,
+  "donate-level": 0,
+  "print-time": 5,
+  "http": { "enabled": true, "host": "127.0.0.1", "port": ${port}, "restricted": true },
+  "randomx": {
+    "init": -1,
+    "mode": "auto",
+    "1gb-pages": ${pages1g_bool},
+    "rdmsr": true,
+    "wrmsr": true,
+    "numa": true
+  },
+  "cpu": {
+    "enabled": true,
+    "huge-pages": true,
+    "huge-pages-jit": false,
+    "yield": ${yield_bool},
+    "asm": "${CPU_ASM}",
+    ${rx_field}
+    "priority": 3
+  },
+  ${pools_block}
+  "opencl": { "enabled": false },
+  "cuda": { "enabled": false }
+}
+EOF
+}
+
+# Wait up to 20s for XMRig's HTTP API on `port` to begin reporting > 0 H/s.
+wait_for_xmrig_api() {
+    local port="$1" tries=0 api_json cur_hs
+    while (( tries < 40 )); do
+        kill -0 "$ACTIVE_CHILD_PID" 2>/dev/null || return 1
+        api_json="$(curl -sf --max-time 1 "http://127.0.0.1:${port}/2/summary" 2>/dev/null || true)"
+        if [[ -n "$api_json" ]]; then
+            cur_hs="$(printf '%s' "$api_json" | jq -r '.hashrate.total[0] // 0' 2>/dev/null || echo 0)"
+            awk "BEGIN { exit !($cur_hs > 0) }" && return 0
+        fi
+        sleep 0.5
+        (( tries++ ))
+    done
+    return 1
+}
+
+# Convert RAPL microjoule counter delta + elapsed nanoseconds to average Watts.
+compute_rapl_watts() {
+    local start_uj="$1" end_uj="$2" max_uj="$3" elapsed_ns="$4"
+    [[ -n "$start_uj" && -n "$end_uj" ]] || { echo "0.0"; return 0; }
+    local delta_uj=0
+    if (( end_uj >= start_uj )); then
+        delta_uj=$(( end_uj - start_uj ))
+    elif (( max_uj > 0 )); then
+        delta_uj=$(( (max_uj - start_uj) + end_uj ))
+    fi
+    if (( delta_uj > 0 && elapsed_ns > 0 )); then
+        awk "BEGIN { printf \"%.1f\", ($delta_uj * 1000.0) / $elapsed_ns }"
+    else
+        echo "0.0"
+    fi
+}
+
+# Execute one timed XMRig benchmark profile and return a 12-column TSV record.
+run_single_benchmark() {
+    local name="$1" threads="$2" mask="$3" cpu_list="$4" rx_json="$5" use_1gb="$6" no_yield="$7"
+    local -n out_record="$8"
+
+    [[ -z "$TMP_WORK_DIR" ]] && TMP_WORK_DIR="$(mktemp -d /tmp/xmrig-blade.XXXXXX)"
+    local port cfg_path log_path
+    port="$(find_free_port)"
+    cfg_path="${TMP_WORK_DIR}/${name}.json"
+    log_path="${TMP_WORK_DIR}/${name}.log"
+
+    write_bench_json "$cfg_path" "$port" "$rx_json" "$use_1gb" "$no_yield"
+
+    local -a cmd=("$XMRIG_BIN" -c "$cfg_path" --no-color)
+    (( BENCH_USE_POOL == 0 )) && cmd+=(--stress)
+
+    printf "  %b▸%b %-18s %b(%sT %s%s)%b " \
+        "$C_GOLD" "$C_RESET" "$name" "$C_MUTED" "$threads" "${mask:-auto}" \
+        "$( (( no_yield )) && echo " no-yield" || echo "" )" "$C_RESET"
+
+    nice -n -10 "${cmd[@]}" >"$log_path" 2>&1 &
+    ACTIVE_CHILD_PID=$!
+
+    if ! wait_for_xmrig_api "$port"; then
+        printf "%bFAILED (init timeout)%b\n" "$C_RED" "$C_RESET"
+        stop_child_xmrig
+        out_record="${name}	${threads}	${mask:-auto}	${cpu_list}	${no_yield}	0.0	0.0	0.0	0.0	n/a	false	0/0"
+        return 1
+    fi
+
+    # Warmup window (stabilize RandomX caches & boost clocks)
+    local w
+    for (( w = 1; w <= BENCH_WARMUP; w++ )); do
+        printf "\r  %b▸%b %-18s %bwarmup %2d/%2ds%b       " \
+            "$C_GOLD" "$C_RESET" "$name" "$C_MUTED" "$w" "$BENCH_WARMUP" "$C_RESET"
+        sleep 1
+    done
+
+    # Timed sampling window (1 Hz HTTP API + RAPL + k10temp)
+    local rapl_max rapl_start rapl_end t_start t_end
+    rapl_max="$(read_rapl_max_uj)"
+    rapl_start="$(read_rapl_uj)"
+    t_start="$(date +%s%N)"
+
+    local -a samples=()
+    local peak_hs="0.0" max_temp="0.0" s api_json cur_hs max_api temp_now
+    for (( s = 1; s <= BENCH_DURATION; s++ )); do
+        api_json="$(curl -sf --max-time 1 "http://127.0.0.1:${port}/2/summary" 2>/dev/null || true)"
+        cur_hs="$(printf '%s' "$api_json" | jq -r '.hashrate.total[0] // 0' 2>/dev/null || echo 0)"
+        max_api="$(printf '%s' "$api_json" | jq -r '.hashrate.highest // 0' 2>/dev/null || echo 0)"
+        awk "BEGIN { exit !($cur_hs > 0) }"       && samples+=("$cur_hs")
+        awk "BEGIN { exit !($max_api > $peak_hs) }" && peak_hs="$max_api"
+        awk "BEGIN { exit !($cur_hs > $peak_hs) }"  && peak_hs="$cur_hs"
+
+        temp_now="$(read_cpu_temp_c)"
+        if [[ "$temp_now" != "n/a" ]] && awk "BEGIN { exit !($temp_now > $max_temp) }"; then
+            max_temp="$temp_now"
+        fi
+        printf "\r  %b▸%b %-18s %b[%2d/%2ds]%b %b%7.1f H/s%b  %b%s°C%b   " \
+            "$C_GOLD" "$C_RESET" "$name" "$C_MUTED" "$s" "$BENCH_DURATION" "$C_RESET" \
+            "$C_CYAN" "$cur_hs" "$C_RESET" "$C_AMBER" "$temp_now" "$C_RESET"
+        sleep 1
+    done
+
+    t_end="$(date +%s%N)"
+    rapl_end="$(read_rapl_uj)"
+
+    # Inspect backend state (MSR, hugepages, and xmrig-auto's chosen CPUs)
+    local back_json msr_ok="false" hp_str="0/0"
+    back_json="$(curl -sf --max-time 1 "http://127.0.0.1:${port}/2/backends" 2>/dev/null || true)"
+    if [[ -n "$back_json" ]]; then
+        msr_ok="$(printf '%s' "$back_json" | jq -r '.[0].msr // false' 2>/dev/null || echo "false")"
+        hp_str="$(printf '%s' "$back_json" | jq -r '(.[0].hugepages // [0,0]) | "\(.[0])/\(.[1])"' 2>/dev/null || echo "0/0")"
+        if [[ -z "$rx_json" ]]; then
+            local auto_cpus
+            auto_cpus="$(printf '%s' "$back_json" | jq -r '[.[0].threads[].affinity] | map(tostring) | join(" ")' 2>/dev/null || echo "")"
+            if [[ -n "$auto_cpus" ]]; then
+                cpu_list="$auto_cpus"
+                # shellcheck disable=SC2206
+                local a_arr=($auto_cpus)
+                mask="$(cpus_to_mask_hex "${a_arr[@]}")"
+                threads="${#a_arr[@]}"
+            fi
+        fi
+    fi
+
+    stop_child_xmrig
+
+    # Aggregate statistics
+    local mean_hs="0.0" avg_watts="0.0" hs_per_watt="0.0"
+    if (( ${#samples[@]} > 0 )); then
+        mean_hs="$(printf '%s\n' "${samples[@]}" | awk '{s+=$1; n++} END { printf "%.1f", (n>0 ? s/n : 0) }')"
+    fi
+    peak_hs="$(awk "BEGIN { printf \"%.1f\", $peak_hs }")"
+    avg_watts="$(compute_rapl_watts "$rapl_start" "$rapl_end" "$rapl_max" "$(( t_end - t_start ))")"
+    if awk "BEGIN { exit !($avg_watts > 0.1) }"; then
+        hs_per_watt="$(awk "BEGIN { printf \"%.1f\", $mean_hs / $avg_watts }")"
+    fi
+
+    printf "\r  %b✓%b %-18s %b%7.1f H/s%b  peak %7.1f  %b%5.1f W%b  %b%5.1f H/W%b  %s°C  MSR:%s  HP:%s\n" \
+        "$C_GREEN" "$C_RESET" "$name" \
+        "$C_CYAN" "$mean_hs" "$C_RESET" "$peak_hs" \
+        "$C_AMBER" "$avg_watts" "$C_RESET" \
+        "$C_GOLD" "$hs_per_watt" "$C_RESET" \
+        "$max_temp" "$msr_ok" "$hp_str"
+
+    out_record="${name}	${threads}	${mask}	${cpu_list}	${no_yield}	${mean_hs}	${peak_hs}	${avg_watts}	${hs_per_watt}	${max_temp}	${msr_ok}	${hp_str}"
+    sleep "$BENCH_COOLDOWN"
+    return 0
+}
+
+# Build head-to-head candidate layouts for benchmarking a chosen thread count N.
+build_thread_bench_candidates() {
+    local n="$1"
+    local -n out_cands="$2"
+    out_cands=()
+
+    # 1. Tail-offset (default yield & no-yield)
+    compute_optimal_config "$n" 0
+    local tail_cpus="$OPT_CPU_LIST" tail_mask="$OPT_AFFINITY_HEX" tail_rx="$OPT_RX_JSON"
+    out_cands+=("tail-offset|${n}|${tail_mask}|${tail_cpus}|${tail_rx}|1|0")
+    out_cands+=("tail-no-yield|${n}|${tail_mask}|${tail_cpus}|${tail_rx}|1|1")
+
+    # 2. Classic low-pinned starting from Core 0 (0..N-1)
+    local -a cpus=()
+    local i smt_needed cpu_str mask rx_json
+    if (( n <= PHYS_CORES )); then
+        for (( i = 0; i < n; i++ )); do cpus+=("${CORE_PRIMARIES[$i]}"); done
+    else
+        for (( i = 0; i < PHYS_CORES; i++ )); do cpus+=("${CORE_PRIMARIES[$i]}"); done
+        smt_needed=$(( n - PHYS_CORES ))
+        for (( i = 0; i < PHYS_CORES && smt_needed > 0; i++ )); do
+            if (( CORE_SIBLINGS[i] >= 0 )); then
+                cpus+=("${CORE_SIBLINGS[$i]}")
+                (( smt_needed-- ))
+            fi
+        done
+    fi
+    mapfile -t cpus < <(printf '%s\n' "${cpus[@]}" | sort -n)
+    cpu_str="${cpus[*]}"
+    mask="$(cpus_to_mask_hex "${cpus[@]}")"
+    rx_json="$(cpus_to_json_array "${cpus[@]}")"
+    [[ "$mask" != "$tail_mask" ]] && out_cands+=("low-pinned|${n}|${mask}|${cpu_str}|${rx_json}|1|0")
+
+    # 3. Packed SMT pairs on highest cores (when even & leaves full cores idle)
+    if (( n >= 4 && n < LOGICAL_CPUS && n % 2 == 0 )); then
+        local pairs=$(( n / 2 ))
+        if (( pairs < PHYS_CORES )); then
+            cpus=()
+            for (( i = PHYS_CORES - pairs; i < PHYS_CORES; i++ )); do
+                cpus+=("${CORE_PRIMARIES[$i]}")
+                (( CORE_SIBLINGS[i] >= 0 )) && cpus+=("${CORE_SIBLINGS[$i]}")
+            done
+            mapfile -t cpus < <(printf '%s\n' "${cpus[@]}" | sort -n)
+            cpu_str="${cpus[*]}"
+            mask="$(cpus_to_mask_hex "${cpus[@]}")"
+            rx_json="$(cpus_to_json_array "${cpus[@]}")"
+            [[ "$mask" != "$tail_mask" ]] && out_cands+=("packed-pairs|${n}|${mask}|${cpu_str}|${rx_json}|1|0")
+        fi
+    fi
+
+    # 4. XMRig autoconfig reference baseline
+    out_cands+=("xmrig-auto|auto|auto|||1|0")
+}
+
+# Run a list of candidate specs, export CSV, render ranked ASCII chart, and cache winner.
+run_candidate_list() {
+    local label="$1" target_n="$2"
+    shift 2
+    local -a candidates=("$@") results=() ranked=()
+
+    local spec name th mask cpu_list rx_json u1g ny rec
+    for spec in "${candidates[@]}"; do
+        IFS='|' read -r name th mask cpu_list rx_json u1g ny <<< "$spec"
+        rec=""
+        run_single_benchmark "$name" "$th" "$mask" "$cpu_list" "$rx_json" "$u1g" "$ny" rec || true
+        results+=("$rec")
+    done
+
+    mapfile -t ranked < <(printf '%s\n' "${results[@]}" | sort -t$'\t' -k6,6gr)
+
+    # Export CSV report
+    mkdir -p "$RESULTS_DIR"
+    local csv_path="${RESULTS_DIR}/blade-${label}-$(date +%Y%m%d-%H%M%S).csv"
+    {
+        printf "name,threads,affinity_mask,cpu_list,no_yield,mean_hs,peak_hs,avg_watts,hs_per_watt,max_temp_c,msr,hugepages\n"
+        for rec in "${ranked[@]}"; do
+            IFS=$'\t' read -r name th mask cpu_list ny mean_hs peak_hs avg_w hs_w max_c msr hp <<< "$rec"
+            printf "%s,%s,%s,\"%s\",%s,%s,%s,%s,%s,%s,%s,%s\n" \
+                "$name" "$th" "$mask" "$cpu_list" "$ny" "$mean_hs" "$peak_hs" "$avg_w" "$hs_w" "$max_c" "$msr" "$hp"
+        done
+    } > "$csv_path"
+    ensure_owned_by_user "$RESULTS_DIR"
+
+    # Ranked table + ASCII bar chart
+    section_hdr "BENCHMARK RANKING // ${label^^}"
+    local top_hs
+    top_hs="$(printf '%s\n' "${ranked[0]}" | cut -f6)"
+    awk "BEGIN { exit !($top_hs > 0) }" || top_hs="1.0"
+
+    printf "  %b%-3s %-16s %3s  %-8s %8s %8s %6s %6s %5s  %s%b\n" \
+        "$C_MUTED" "#" "PROFILE" "THR" "AFFINITY" "MEAN H/s" "PEAK H/s" "WATTS" "H/W" "TEMP" "BAR" "$C_RESET"
+    line_rule
+
+    local rank=1 bar_len bar color
+    for rec in "${ranked[@]}"; do
+        IFS=$'\t' read -r name th mask cpu_list ny mean_hs peak_hs avg_w hs_w max_c msr hp <<< "$rec"
+        bar_len="$(awk "BEGIN { v = int(($mean_hs / $top_hs) * 20 + 0.5); if (v < 0) v = 0; if (v > 20) v = 20; print v }")"
+        printf -v bar '%*s' "$bar_len" ''
+        bar="${bar// /█}"
+        color=$( (( rank == 1 )) && echo "$C_GOLD" || echo "$C_CYAN" )
+        printf "  %b%-3d %-16s %3s  %-8s %8s %8s %6s %6s %5s  %s%b\n" \
+            "$color" "$rank" "$name" "$th" "$mask" "$mean_hs" "$peak_hs" "$avg_w" "$hs_w" "${max_c}°" "$bar" "$C_RESET"
+
+        if [[ "$name" != "xmrig-auto" ]] && awk "BEGIN { exit !($mean_hs > 0) }"; then
+            if (( target_n > 0 )); then
+                if (( rank == 1 )) || [[ "$th" == "$target_n" && "$rank" -eq 2 && "${ranked[0]%%	*}" == "xmrig-auto" ]]; then
+                    save_cached_winner "$target_n" "$mask" "$cpu_list" "$ny" "$mean_hs" "$avg_w" "$hs_w" "$max_c" "$name"
+                fi
+            else
+                save_cached_winner "$th" "$mask" "$cpu_list" "$ny" "$mean_hs" "$avg_w" "$hs_w" "$max_c" "$name"
+            fi
+        fi
+        (( rank++ ))
+    done
+
+    local winner="${ranked[0]}"
+    IFS=$'\t' read -r name th mask cpu_list ny mean_hs peak_hs avg_w hs_w max_c msr hp <<< "$winner"
+    printf "\n"
+    log_ok "Winner: ${C_GOLD}${name}${C_RESET} -> ${C_CYAN}${mean_hs} H/s${C_RESET} (${hs_w} H/W @ ${avg_w}W, ${max_c}°C)"
+    log_info "Saved CSV: ${csv_path}"
+    log_info "Cached optimal profile in: ${BEST_PROFILES_FILE}"
+
+    if [[ "$th" =~ ^[0-9]+$ ]]; then
+        compute_optimal_config "$th" 1
+        printf "\n"
+        render_core_matrix "$OPT_CPU_LIST"
+        local -a win_cmd=()
+        build_xmrig_command_array 1 1 win_cmd
+        local win_str; win_str="$(format_cmd_string "${win_cmd[@]}")"
+        printf "\n  %bWINNING COMMAND:%b\n  %b%s%b\n" "$C_GOLD" "$C_RESET" "$C_FG" "$win_str" "$C_RESET"
+        copy_clipboard "$win_str" && log_ok "Copied winning command to clipboard (wl-copy)"
+    fi
+
+    notify_desktop "BENCHMARK COMPLETE" "Winner: ${name} — ${mean_hs} H/s (${hs_w} H/W)" "normal"
+}
+
+run_benchmark_for_threads() {
+    local n="$1"
+    require_root_or_reexec --bench "$n"
+    isolate_system
+    section_hdr "BENCHMARK SUITE // ${n} THREADS (warmup=${BENCH_WARMUP}s, sample=${BENCH_DURATION}s)"
+
+    local -a candidates=()
+    build_thread_bench_candidates "$n" candidates
+    run_candidate_list "threads-${n}" "$n" "${candidates[@]}"
+}
+
+run_full_sweep() {
+    require_root_or_reexec --sweep
+    isolate_system
+    section_hdr "FULL THREAD SWEEP (warmup=${BENCH_WARMUP}s, sample=${BENCH_DURATION}s)"
+
+    local -a sweep_counts=() candidates=()
+    local c
+    for c in $((PHYS_CORES - 2)) $((PHYS_CORES - 1)) "$PHYS_CORES" $((PHYS_CORES + 1)) "$L3_MAX_THREADS" $((LOGICAL_CPUS - 2)) "$LOGICAL_CPUS"; do
+        (( c >= 1 && c <= LOGICAL_CPUS )) && sweep_counts+=("$c")
+    done
+    mapfile -t sweep_counts < <(printf '%s\n' "${sweep_counts[@]}" | sort -nu)
+
+    for c in "${sweep_counts[@]}"; do
+        compute_optimal_config "$c" 0
+        candidates+=("${c}t-opt|${c}|${OPT_AFFINITY_HEX}|${OPT_CPU_LIST}|${OPT_RX_JSON}|${OPT_USE_1GB}|${OPT_NO_YIELD}")
+    done
+    candidates+=("xmrig-auto|auto|auto|||1|0")
+
+    run_candidate_list "sweep" 0 "${candidates[@]}"
+}
+
+
+# ==============================================================================
+#  9. INTERACTIVE HUD, MINER RUNNER & CLI ENTRYPOINT
+# ==============================================================================
+
+# Compute the recommended default thread count for this CPU (P+1 capped by L3).
+default_sweet_spot_threads() {
+    local d=$(( PHYS_CORES + 1 ))
+    (( d > L3_MAX_THREADS )) && d="$L3_MAX_THREADS"
+    (( d < 1 )) && d=1
+    echo "$d"
+}
+
+# Launch XMRig in foreground (after elevating & isolating services).
+run_miner() {
+    local n="$1" already_isolated="${2:-0}"
+    require_root_or_reexec --mine "$n"
+
+    compute_optimal_config "$n" 1
+    (( already_isolated == 0 )) && isolate_system
+
+    section_hdr "LAUNCHING XMRIG // ${OPT_THREADS} THREADS [${OPT_TIER}]"
+    render_core_matrix "$OPT_CPU_LIST"
+    printf "  %bPool:%b      %s (%s)\n" "$C_MUTED" "$C_RESET" "$POOL_URL" "$POOL_PASS"
+    printf "  %bAffinity:%b  %b%s%b  (CPUs: %s)\n" "$C_MUTED" "$C_RESET" "$C_CYAN" "$OPT_AFFINITY_HEX" "$C_RESET" "$OPT_CPU_LIST"
+    printf "  %bSource:%b    %s\n" "$C_MUTED" "$C_RESET" "$OPT_SOURCE"
+    if (( n > L3_MAX_THREADS )); then
+        log_warn "Warning: ${n} threads exceeds ${L3_MIB}MiB L3 cache (${L3_MAX_THREADS}T max for rx/0)."
+    fi
+
+    local -a cmd=()
+    build_xmrig_command_array 0 1 cmd
+    printf "\n  %bEXEC:%b %s\n" "$C_GOLD" "$C_RESET" "$(format_cmd_string "${cmd[@]}")"
+    printf "  %bPress Ctrl+C to stop mining — all systemd services & tuning will auto-restore.%b\n\n" "$C_MUTED" "$C_RESET"
+
+    notify_desktop "XMRIG ACTIVE" "${OPT_THREADS}T [${OPT_TIER}] affinity ${OPT_AFFINITY_HEX}" "low"
+
+    "${cmd[@]}" &
+    ACTIVE_CHILD_PID=$!
+    wait "$ACTIVE_CHILD_PID" || true
+    ACTIVE_CHILD_PID=0
+}
+
+# Render the top YoRHa tactical hardware & systemd guard banner.
+render_banner() {
+    local temp gov
+    temp="$(read_cpu_temp_c)"
+    gov="$(read_governor)"
+
+    printf "\n"
+    printf "%b╔════════════════════════════════════════════════════════════════════════════╗%b\n" "$C_GOLD" "$C_RESET"
+    printf "%b║%b  %b◈ YORHA // XMRIG-BLADE%b   %bAdaptive CPU Offset · Benchmark · Service Guard%b  %b║%b\n" \
+        "$C_GOLD" "$C_RESET" "${C_GOLD}${C_BOLD}" "$C_RESET" "$C_MUTED" "$C_RESET" "$C_GOLD" "$C_RESET"
+    printf "%b╚════════════════════════════════════════════════════════════════════════════╝%b\n" "$C_GOLD" "$C_RESET"
+    printf "  %bCPU:%b   %s\n" "$C_MUTED" "$C_RESET" "$CPU_MODEL"
+    printf "  %bTOPO:%b  %b%dP / %dT%b  ·  L3: %b%d MiB%b (rx/0 ceiling: %b%dT%b)  ·  Gov: %s  ·  Temp: %b%s°C%b\n" \
+        "$C_MUTED" "$C_RESET" \
+        "$C_CYAN" "$PHYS_CORES" "$LOGICAL_CPUS" "$C_RESET" \
+        "$C_GOLD" "$L3_MIB" "$C_RESET" \
+        "$C_GOLD" "$L3_MAX_THREADS" "$C_RESET" \
+        "$gov" "$C_AMBER" "$temp" "$C_RESET"
+
+    local -a targets=() skipped=()
+    scan_interfering_units targets skipped
+    printf "  %bGUARD:%b %d interfering systemd unit(s) detected" "$C_MUTED" "$C_RESET" "${#targets[@]}"
+    if (( ${#targets[@]} > 0 )); then
+        local preview="" e _s u
+        for e in "${targets[@]:0:5}"; do
+            IFS='|' read -r _s u _ _ <<< "$e"
+            preview+="${u}, "
+        done
+        preview="${preview%, }"
+        (( ${#targets[@]} > 5 )) && preview+=" +$((${#targets[@]} - 5)) more"
+        printf " %b(%s)%b" "$C_MUTED" "$preview" "$C_RESET"
+    fi
+    printf "\n"
+    line_rule
+}
+
+# Interactive prompt workflow (uses strict input filtering — arrows & stray keys ignored).
+interactive_flow() {
+    render_banner
+    local default_n; default_n="$(default_sweet_spot_threads)"
+
+    printf "\n  %bSWEET SPOTS FOR YOUR %dC/%dT CPU:%b\n" "$C_GOLD" "$PHYS_CORES" "$LOGICAL_CPUS" "$C_RESET"
+    printf "    %b4%b  Stealth / Workstation   %b(tail-offset 4P, Cores 0-1 free)%b\n" "$C_CYAN" "$C_RESET" "$C_MUTED" "$C_RESET"
+    printf "    %b5%b  Desktop + Mining        %b(tail-offset 5P, Core 0 completely free)%b\n" "$C_CYAN" "$C_RESET" "$C_MUTED" "$C_RESET"
+    printf "    %b6%b  Pure Physical           %b(all 6P, zero SMT contention, high H/W)%b\n" "$C_CYAN" "$C_RESET" "$C_MUTED" "$C_RESET"
+    printf "    %b7%b  Peak RandomX            %b(6P + 1 tail-offset SMT on Core 5)%b\n" "$C_GOLD" "$C_RESET" "$C_MUTED" "$C_RESET"
+    printf "    %b8%b  L3-Saturated            %b(6P + 2 tail-offset SMTs, 0xc3f = 16MiB L3)%b\n" "$C_AMBER" "$C_RESET" "$C_MUTED" "$C_RESET"
+
+    local chosen_n=""
+    while true; do
+        prompt_thread_input chosen_n \
+            "How many threads do you want? ${C_MUTED}[1-${LOGICAL_CPUS}, default ${default_n}, 'm' matrix]:" \
+            1 "$LOGICAL_CPUS" "$default_n" "m"
+        if [[ "$chosen_n" == "m" ]]; then
+            print_full_command_matrix
+            continue
+        fi
+        break
+    done
+
+    compute_optimal_config "$chosen_n" 1
+    printf "\n"
+    section_hdr "OPTIMAL CPU OFFSET PREVIEW // ${OPT_THREADS} THREADS [${OPT_TIER}]"
+    render_core_matrix "$OPT_CPU_LIST"
+    printf "  %bMask:%b     %b%s%b  (CPUs: %s)  ·  %s\n" \
+        "$C_MUTED" "$C_RESET" "$C_CYAN" "$OPT_AFFINITY_HEX" "$C_RESET" "$OPT_CPU_LIST" "$OPT_STRATEGY_NOTE"
+    printf "  %bProfile:%b  %s\n" "$C_MUTED" "$C_RESET" "$OPT_SOURCE"
+
+    printf "\n  %bSELECT OPERATION:%b\n" "$C_GOLD" "$C_RESET"
+    printf "    %b[1]%b Launch XMRig now            %b(disable services -> mine -> auto-restore)%b\n" "$C_GOLD" "$C_RESET" "$C_MUTED" "$C_RESET"
+    printf "    %b[2]%b Benchmark %-3s layouts       %b(disable services -> test offsets -> save winner)%b\n" "$C_CYAN" "$C_RESET" "${chosen_n}T" "$C_MUTED" "$C_RESET"
+    printf "    %b[3]%b Full Thread Sweep           %b(benchmark 4T..%dT curve + watts + °C)%b\n" "$C_CYAN" "$C_RESET" "$C_MUTED" "$LOGICAL_CPUS" "$C_RESET"
+    printf "    %b[4]%b Generate & Copy Commands    %b(print commands for %dT, no services touched)%b\n" "$C_AMBER" "$C_RESET" "$C_MUTED" "$chosen_n" "$C_RESET"
+    printf "    %b[5]%b Full Command Matrix         %b(overview for 1..%dT)%b\n" "$C_MUTED" "$C_RESET" "$C_MUTED" "$LOGICAL_CPUS" "$C_RESET"
+    printf "    %b[q]%b Quit\n" "$C_MUTED" "$C_RESET"
+
+    local action=""
+    prompt_single_choice action "Choice ${C_MUTED}[1-5, q, default 1]:" "12345q" "1"
+
+    case "$action" in
+        1)
+            run_miner "$chosen_n"
+            ;;
+        2)
+            run_benchmark_for_threads "$chosen_n"
+            if prompt_yes_no "Launch XMRig now with the winning configuration? ${C_MUTED}[y/N]:" "n"; then
+                run_miner "$chosen_n" 1
+            fi
+            cleanup_handler
+            prompt_wait_close
+            ;;
+        3)
+            run_full_sweep
+            cleanup_handler
+            prompt_wait_close
+            ;;
+        4)
+            print_commands_for_threads "$chosen_n"
+            prompt_wait_close
+            ;;
+        5)
+            print_full_command_matrix
+            prompt_wait_close
+            ;;
+        q)
+            exit 0
+            ;;
+    esac
+}
+
+# ==============================================================================
+#  10. BACKGROUND DAEMON ENGINE, STATUS & JSON INTROSPECTION (NO-TTY / GUI)
+# ==============================================================================
+
+daemon_read_pid() {
+    [[ -r "$DAEMON_PID_FILE" ]] || return 1
+    local pid
+    pid="$(tr -d ' \t\r\n' < "$DAEMON_PID_FILE" 2>/dev/null || true)"
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    echo "$pid"
+}
+
+# Check whether our background supervisor process is actually alive.
+# Uses /proc/$pid (readable even as non-root for root-owned daemons).
+daemon_is_running() {
+    local pid
+    pid="$(daemon_read_pid)" || return 1
+    [[ -d "/proc/${pid}" ]] || return 1
+    if [[ -r "/proc/${pid}/cmdline" ]]; then
+        tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | grep -Fq "xmrig-blade" || return 1
+    fi
+    return 0
+}
+
+write_daemon_state() {
+    local state="$1" mode="$2" threads="$3" tier="$4" affinity="$5" cpus="$6" api_port="$7" started_at="$8" pid="${9:-$$}" api_token="${10:-}"
+    local tmp="${DAEMON_STATE_FILE}.tmp.$$"
+    cat > "$tmp" <<EOF
+DAEMON_STATE=${state@Q}
+DAEMON_MODE=${mode@Q}
+DAEMON_THREADS=${threads@Q}
+DAEMON_TIER=${tier@Q}
+DAEMON_AFFINITY=${affinity@Q}
+DAEMON_CPUS=${cpus@Q}
+DAEMON_API_PORT=${api_port@Q}
+DAEMON_API_TOKEN=${api_token@Q}
+DAEMON_STARTED_AT=${started_at@Q}
+DAEMON_PID=${pid@Q}
+EOF
+    chmod 600 "$tmp"
+    ensure_owned_by_user "$tmp"
+    mv "$tmp" "$DAEMON_STATE_FILE"
+    signal_yorhabar
+}
+
+daemon_api_get() {
+    local port="$1" token="$2" path="$3"
+    local -a hdr=()
+    [[ -n "$token" ]] && hdr=(-H "Authorization: Bearer ${token}")
+    curl -sf --max-time 0.5 "${hdr[@]}" "http://127.0.0.1:${port}${path}" 2>/dev/null || true
+}
+
+daemon_api_rpc() {
+    local port="$1" token="$2" method="$3"
+    local -a hdr=(-H "Content-Type: application/json")
+    [[ -n "$token" ]] && hdr+=(-H "Authorization: Bearer ${token}")
+    curl -sf --max-time 1.0 -X POST "${hdr[@]}" \
+        -d "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"${method}\"}" \
+        "http://127.0.0.1:${port}/json_rpc" 2>/dev/null || true
+}
+
+read_clean_log_lines() {
+    local file="$1" count="${2:-14}"
+    [[ -r "$file" && -s "$file" ]] || return 0
+    tail -n 60 "$file" 2>/dev/null \
+        | tr '\r' '\n' \
+        | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' \
+        | awk 'NF { gsub(/^[ \t]+|[ \t]+$/, ""); print }' \
+        | tail -n "$count"
+}
+
+daemon_log_tail() {
+    read_clean_log_lines "$DAEMON_LOG_FILE" 1
+}
+
+# Stop an active background daemon cleanly (must be root).
+stop_running_daemon_as_root() {
+    local pid
+    if ! daemon_is_running; then
+        rm -f "$DAEMON_PID_FILE" "$DAEMON_STATE_FILE" 2>/dev/null || true
+        signal_yorhabar
+        return 1
+    fi
+    pid="$(daemon_read_pid)"
+    log_info "Stopping XMRIG-BLADE background session (PID ${pid})..."
+    kill -TERM "$pid" 2>/dev/null || true
+    local i
+    for (( i = 0; i < 75; i++ )); do
+        [[ -d "/proc/${pid}" ]] || break
+        sleep 0.2
+    done
+    if [[ -d "/proc/${pid}" ]]; then
+        log_warn "Daemon did not exit in 15s; sending SIGKILL and forcing restore..."
+        kill -KILL "$pid" 2>/dev/null || true
+        sleep 0.3
+        restore_system
+    fi
+    rm -f "$DAEMON_PID_FILE" "$DAEMON_STATE_FILE" 2>/dev/null || true
+    signal_yorhabar
+    log_ok "Background session stopped cleanly."
+    return 0
+}
+
+# Detached root worker launched by `start_daemon`. Owns system isolation & cleanup trap.
+run_daemon_worker() {
+    local worker_mode="$1" n="${2:-}"
+    IS_DAEMON_WORKER=1
+    CLEANUP_DONE=0
+
+    printf "%s\n" "$$" > "$DAEMON_PID_FILE"
+    chmod 644 "$DAEMON_PID_FILE"
+
+    local started_at; started_at="$(date +%s)"
+
+    case "$worker_mode" in
+        mine)
+            compute_optimal_config "$n" 1
+            local api_port api_token
+            api_port="$(find_free_port)"
+            api_token="$(od -An -tx1 -N12 /dev/urandom 2>/dev/null | tr -d ' \n' || printf '%s%s' "$started_at" "$$")"
+            : > "$XMRIG_LOG_FILE"
+            chmod 644 "$XMRIG_LOG_FILE"
+
+            write_daemon_state "isolating" "mine" "$OPT_THREADS" "$OPT_TIER" "$OPT_AFFINITY_HEX" "$OPT_CPU_LIST" "$api_port" "$started_at" "$$" "$api_token"
+            isolate_system
+            write_daemon_state "running" "mine" "$OPT_THREADS" "$OPT_TIER" "$OPT_AFFINITY_HEX" "$OPT_CPU_LIST" "$api_port" "$started_at" "$$" "$api_token"
+
+            local -a cmd=()
+            build_xmrig_command_array 0 1 cmd
+            cmd+=(
+                --http-host=127.0.0.1
+                --http-port="$api_port"
+                --http-access-token="$api_token"
+                --http-no-restricted
+                --log-file="$XMRIG_LOG_FILE"
+                --print-time=10
+                --no-color
+            )
+
+            log_ok "Background miner active: ${OPT_THREADS}T [${OPT_TIER}] affinity=${OPT_AFFINITY_HEX} api=127.0.0.1:${api_port}"
+            notify_desktop "XMRIG ACTIVE" "${OPT_THREADS}T [${OPT_TIER}] affinity ${OPT_AFFINITY_HEX} (background)" "low"
+
+            "${cmd[@]}" &
+            ACTIVE_CHILD_PID=$!
+            wait "$ACTIVE_CHILD_PID" || true
+            ACTIVE_CHILD_PID=0
+            ;;
+        bench)
+            compute_optimal_config "$n" 1
+            write_daemon_state "running" "bench" "$n" "BENCHMARK" "$OPT_AFFINITY_HEX" "$OPT_CPU_LIST" "0" "$started_at" "$$" ""
+            notify_desktop "BENCHMARK STARTED" "Testing ${n}T CPU offset layouts in background..." "low"
+            isolate_system
+            section_hdr "BENCHMARK SUITE // ${n} THREADS (warmup=${BENCH_WARMUP}s, sample=${BENCH_DURATION}s)"
+            local -a candidates=()
+            build_thread_bench_candidates "$n" candidates
+            run_candidate_list "threads-${n}" "$n" "${candidates[@]}"
+            ;;
+        sweep)
+            write_daemon_state "running" "sweep" "0" "SWEEP" "auto" "" "0" "$started_at" "$$" ""
+            notify_desktop "SWEEP STARTED" "Running full thread sweep (4T..${LOGICAL_CPUS}T) in background..." "low"
+            isolate_system
+            section_hdr "FULL THREAD SWEEP (warmup=${BENCH_WARMUP}s, sample=${BENCH_DURATION}s)"
+            local -a sweep_counts=() candidates=()
+            local c
+            for c in $((PHYS_CORES - 2)) $((PHYS_CORES - 1)) "$PHYS_CORES" $((PHYS_CORES + 1)) "$L3_MAX_THREADS" $((LOGICAL_CPUS - 2)) "$LOGICAL_CPUS"; do
+                (( c >= 1 && c <= LOGICAL_CPUS )) && sweep_counts+=("$c")
+            done
+            mapfile -t sweep_counts < <(printf '%s\n' "${sweep_counts[@]}" | sort -nu)
+            for c in "${sweep_counts[@]}"; do
+                compute_optimal_config "$c" 0
+                candidates+=("${c}t-opt|${c}|${OPT_AFFINITY_HEX}|${OPT_CPU_LIST}|${OPT_RX_JSON}|${OPT_USE_1GB}|${OPT_NO_YIELD}")
+            done
+            candidates+=("xmrig-auto|auto|auto|||1|0")
+            run_candidate_list "sweep" 0 "${candidates[@]}"
+            ;;
+        *)
+            log_err "Unknown daemon worker mode: ${worker_mode}"
+            exit 1
+            ;;
+    esac
+}
+
+# Elevate, stop any existing daemon, and spawn a detached root worker.
+start_daemon() {
+    local worker_mode="$1" n="${2:-}"
+    case "$worker_mode" in
+        mine)  require_root_or_reexec --start "$n" ;;
+        bench) require_root_or_reexec --bench-bg "$n" ;;
+        sweep) require_root_or_reexec --sweep-bg ;;
+    esac
+
+    CLEANUP_DONE=1
+
+    if daemon_is_running; then
+        stop_running_daemon_as_root || true
+    fi
+
+    : > "$DAEMON_LOG_FILE"
+    chmod 644 "$DAEMON_LOG_FILE"
+    : > "$XMRIG_LOG_FILE"
+    chmod 644 "$XMRIG_LOG_FILE"
+
+    local -a worker_args=(--daemon-worker "$worker_mode")
+    [[ -n "$n" ]]           && worker_args+=("$n")
+    (( BENCH_USE_POOL ))    && worker_args+=(--pool-bench)
+    (( KEEP_BT ))           && worker_args+=(--keep-bt)
+    (( FORCE_BT ))          && worker_args+=(--force-bt)
+    (( NO_SERVICE_TOUCH ))  && worker_args+=(--no-isolate)
+    (( FORCE_THEORETICAL )) && worker_args+=(--theoretical)
+    worker_args+=(--pool "$POOL_URL" --user "$POOL_USER" --pass "$POOL_PASS" --algo "$ALGO")
+    worker_args+=(--warmup "$BENCH_WARMUP" --duration "$BENCH_DURATION")
+
+    setsid env \
+        XMRIG_BLADE_USER="$ORIG_USER" \
+        XMRIG_BLADE_UID="$ORIG_UID" \
+        XMRIG_BLADE_HOME="$ORIG_HOME" \
+        XMRIG_BLADE_RUNTIME_DIR="$ORIG_RUNTIME_DIR" \
+        XMRIG_BLADE_DBUS="$ORIG_DBUS_ADDR" \
+        XMRIG_BLADE_WAYLAND="$ORIG_WAYLAND" \
+        XMRIG_BLADE_HYPR_SIG="$ORIG_HYPR_SIG" \
+        "$SCRIPT_PATH" "${worker_args[@]}" </dev/null >>"$DAEMON_LOG_FILE" 2>&1 &
+
+    # Wait briefly until the worker registers its PID file
+    local w
+    for (( w = 0; w < 30; w++ )); do
+        daemon_is_running && break
+        sleep 0.1
+    done
+
+    if daemon_is_running; then
+        local dpid; dpid="$(daemon_read_pid || echo "?")"
+        signal_yorhabar
+        log_ok "Started background ${worker_mode} session (PID ${dpid}). Use 'xmrig-blade --ui' or '--stop'."
+    else
+        log_err "Background worker failed to start. Check ${DAEMON_LOG_FILE}."
+        notify_desktop "XMRIG-BLADE ERROR" "Background ${worker_mode} failed to start." "critical"
+        exit 1
+    fi
+}
+
+stop_daemon_cmd() {
+    if ! daemon_is_running; then
+        CLEANUP_DONE=1
+        if [[ -f "$RESTORE_LEDGER" || -f "$SYS_STATE_FILE" ]]; then
+            require_root_or_reexec --restore
+            restore_system
+            signal_yorhabar
+            return 0
+        fi
+        log_info "No active XMRIG-BLADE background session."
+        if [[ ! -t 0 ]]; then
+            notify_desktop "XMRIG-BLADE" "No active background session to stop." "low"
+        fi
+        return 0
+    fi
+
+    require_root_or_reexec --stop
+    CLEANUP_DONE=1
+    stop_running_daemon_as_root || true
+}
+
+# Pause, resume, or toggle active background miner via local JSON-RPC (NO root required).
+daemon_rpc_control() {
+    local action="$1"
+    CLEANUP_DONE=1
+    if ! daemon_is_running || [[ ! -r "$DAEMON_STATE_FILE" ]]; then
+        log_info "No active XMRIG-BLADE miner to ${action}."
+        [[ ! -t 0 ]] && notify_desktop "XMRIG-BLADE" "No active miner running." "low"
+        return 1
+    fi
+
+    local DAEMON_MODE="" DAEMON_API_PORT="0" DAEMON_API_TOKEN=""
+    # shellcheck disable=SC1090
+    source "$DAEMON_STATE_FILE"
+    if [[ "$DAEMON_MODE" != "mine" || "${DAEMON_API_PORT:-0}" -le 0 ]]; then
+        log_warn "Active session (${DAEMON_MODE:-unknown}) does not support pause/resume."
+        return 1
+    fi
+
+    local method="$action"
+    if [[ "$action" == "toggle" ]]; then
+        local summary paused
+        summary="$(daemon_api_get "$DAEMON_API_PORT" "$DAEMON_API_TOKEN" "/2/summary")"
+        paused="$(printf '%s' "$summary" | jq -r '.paused // false' 2>/dev/null || echo "false")"
+        [[ "$paused" == "true" ]] && method="resume" || method="pause"
+    fi
+
+    local resp status_ok
+    resp="$(daemon_api_rpc "$DAEMON_API_PORT" "$DAEMON_API_TOKEN" "$method")"
+    status_ok="$(printf '%s' "$resp" | jq -r '.result.status // ""' 2>/dev/null || true)"
+    if [[ "$status_ok" == "OK" ]]; then
+        signal_yorhabar
+        log_ok "Miner ${method}d."
+        [[ ! -t 0 ]] && notify_desktop "XMRIG-BLADE" "Miner ${method}d." "low"
+        return 0
+    fi
+
+    log_err "Failed to ${method} miner (HTTP API not ready yet)."
+    [[ ! -t 0 ]] && notify_desktop "XMRIG-BLADE" "Failed to ${method} miner (API not ready)." "normal"
+    return 1
+}
+
+# Print live daemon status as JSON (NO root required).
+print_status_json() {
+    local active="false" state="idle" mode="" pid=0 threads=0 tier="" affinity="" cpus="" api_port=0 api_token="" started_at=0 uptime_sec=0
+    local pending_restore="false" temp_c="" log_tail=""
+    local summary_json="{}" backends_json="[]" log_lines_json="[]"
+    temp_c="$(read_cpu_temp_c)"
+    [[ -f "$RESTORE_LEDGER" || -f "$SYS_STATE_FILE" ]] && pending_restore="true"
+
+    if daemon_is_running; then
+        active="true"
+        pid="$(daemon_read_pid || echo 0)"
+        if [[ -r "$DAEMON_STATE_FILE" ]]; then
+            local DAEMON_STATE="" DAEMON_MODE="" DAEMON_THREADS="0" DAEMON_TIER="" DAEMON_AFFINITY="" DAEMON_CPUS="" DAEMON_API_PORT="0" DAEMON_API_TOKEN="" DAEMON_STARTED_AT="0" DAEMON_PID="0"
+            # shellcheck disable=SC1090
+            source "$DAEMON_STATE_FILE"
+            state="${DAEMON_STATE:-running}"
+            mode="${DAEMON_MODE:-mine}"
+            threads="${DAEMON_THREADS:-0}"
+            tier="${DAEMON_TIER:-}"
+            affinity="${DAEMON_AFFINITY:-}"
+            cpus="${DAEMON_CPUS:-}"
+            api_port="${DAEMON_API_PORT:-0}"
+            api_token="${DAEMON_API_TOKEN:-}"
+            started_at="${DAEMON_STARTED_AT:-0}"
+        fi
+        local now; now="$(date +%s)"
+        if (( started_at > 0 && now >= started_at )); then
+            uptime_sec=$(( now - started_at ))
+        fi
+        if (( api_port > 0 )); then
+            local raw_sum raw_back
+            raw_sum="$(daemon_api_get "$api_port" "$api_token" "/2/summary")"
+            [[ -n "$raw_sum" ]] && summary_json="$raw_sum"
+            raw_back="$(daemon_api_get "$api_port" "$api_token" "/2/backends")"
+            [[ -n "$raw_back" ]] && backends_json="$raw_back"
+        fi
+        log_tail="$(daemon_log_tail)"
+        local log_src="$DAEMON_LOG_FILE"
+        if [[ "$mode" == "mine" && -r "$XMRIG_LOG_FILE" && -s "$XMRIG_LOG_FILE" ]]; then
+            log_src="$XMRIG_LOG_FILE"
+        fi
+        local raw_lines
+        raw_lines="$(read_clean_log_lines "$log_src" 14)"
+        if [[ -n "$raw_lines" ]]; then
+            log_lines_json="$(printf '%s\n' "$raw_lines" | jq -R . | jq -s .)"
+        fi
+    fi
+
+    jq -n \
+        --argjson active "$active" \
+        --arg state "$state" \
+        --arg mode "$mode" \
+        --argjson pid "${pid:-0}" \
+        --argjson threads "${threads:-0}" \
+        --arg tier "$tier" \
+        --arg affinity "$affinity" \
+        --arg cpus "$cpus" \
+        --argjson api_port "${api_port:-0}" \
+        --argjson started_at "${started_at:-0}" \
+        --argjson uptime_sec "${uptime_sec:-0}" \
+        --arg temp_c "$temp_c" \
+        --argjson pending_restore "$pending_restore" \
+        --arg log_tail "$log_tail" \
+        --argjson summary "$summary_json" \
+        --argjson backends "$backends_json" \
+        --argjson xmrig_log_lines "$log_lines_json" \
+        '
+        (($backends | if type == "array" then (map(select(.type == "cpu"))[0] // {}) else {} end)) as $cpu |
+        {
+            active: $active,
+            state: $state,
+            mode: $mode,
+            pid: $pid,
+            threads: $threads,
+            tier: $tier,
+            affinity: $affinity,
+            cpus: $cpus,
+            api_port: $api_port,
+            started_at: $started_at,
+            uptime_sec: $uptime_sec,
+            hashrate_10s: ($summary.hashrate.total[0] // 0),
+            hashrate_60s: ($summary.hashrate.total[1] // 0),
+            hashrate_15m: ($summary.hashrate.total[2] // 0),
+            hashrate_highest: ($summary.hashrate.highest // 0),
+            paused: ($summary.paused // false),
+            algo: ($summary.algo // ""),
+            pool: ($summary.connection.pool // ""),
+            ping_ms: ($summary.connection.ping // 0),
+            diff: ($summary.connection.diff // 0),
+            shares_accepted: ($summary.connection.accepted // 0),
+            shares_rejected: ($summary.connection.rejected // 0),
+            msr: ($cpu.msr // false),
+            hugepages_alloc: ($cpu.hugepages[0] // 0),
+            hugepages_total: ($cpu.hugepages[1] // 0),
+            thread_rates: (
+                ($cpu.threads // [])
+                | map({
+                    affinity: (.affinity // -1),
+                    hr_10s: (.hashrate[0] // 0),
+                    hr_60s: (.hashrate[1] // 0)
+                })
+            ),
+            temp_c: $temp_c,
+            pending_restore: $pending_restore,
+            log_tail: $log_tail,
+            xmrig_log_lines: $xmrig_log_lines
+        }'
+}
+
+# Print single-line yorhabar JSON module payload ({text, tooltip, class}).
+print_bar_json() {
+    local j; j="$(print_status_json)"
+    printf '%s' "$j" | jq -c '
+        def fmt_hr:
+            if . >= 1000 then "\(((. / 1000) * 100 | round) / 100) kH/s"
+            else "\((. * 10 | round) / 10) H/s" end;
+        def fmt_up:
+            (floor) as $s |
+            (($s / 3600) | floor) as $h |
+            ((($s % 3600) / 60) | floor) as $m |
+            ($s % 60) as $sec |
+            def pad: tostring | if length < 2 then "0" + . else . end;
+            if $h > 0 then "\($h | pad):\($m | pad):\($sec | pad)"
+            else "\($m | pad):\($sec | pad)" end;
+
+        if (.active | not) then
+            if .pending_restore then
+                {
+                    text: "󰠠  RESTORE",
+                    class: "warn",
+                    tooltip: "XMRIG-BLADE: pending restore ledger\nLeft-click: open manager"
+                }
+            else
+                { text: "", class: "idle", tooltip: "" }
+            end
+        elif .mode == "mine" then
+            (
+                "XMRIG-BLADE · \(.threads)T [\(.tier)] \(.affinity)"
+                + "\n10s: \(.hashrate_10s | fmt_hr) · 60s: \(.hashrate_60s | fmt_hr) · peak: \(.hashrate_highest | fmt_hr)"
+                + (if .pool != "" then "\nPool: \(.pool) (\(.algo)) · ping \(.ping_ms)ms" else "" end)
+                + "\nShares: \(.shares_accepted) ok / \(.shares_rejected) rej · HP: \(.hugepages_alloc)/\(.hugepages_total) · MSR: \(if .msr then "ON" else "OFF" end)"
+                + "\nTemp: \(.temp_c)°C · Uptime: \(.uptime_sec | fmt_up)"
+                + "\nLeft-click: manager · Right-click: pause/resume · Middle-click: stop"
+            ) as $tip |
+            if .paused then
+                { text: "󰏤  PAUSED · \(.threads)T", class: "paused", tooltip: $tip }
+            elif .state == "isolating" then
+                { text: "󰠠  INIT · \(.threads)T", class: "starting", tooltip: $tip }
+            elif .hashrate_10s > 0 then
+                { text: "󰠠  \(.hashrate_10s | fmt_hr) · \(.threads)T · \(.temp_c)°C", class: "mining", tooltip: $tip }
+            else
+                { text: "󰠠  WARM · \(.threads)T · \(.temp_c)°C", class: "starting", tooltip: $tip }
+            end
+        else
+            {
+                text: "󰠠  \(.mode | ascii_upcase) · \(.uptime_sec | fmt_up)",
+                class: "bench",
+                tooltip: "XMRIG-BLADE \(.mode | ascii_upcase) in progress\n\(.log_tail)\nLeft-click: open manager"
+            }
+        end
+    '
+}
+
+print_logs_human() {
+    local count="${1:-25}"
+    CLEANUP_DONE=1
+    local src="$DAEMON_LOG_FILE"
+    if [[ -r "$XMRIG_LOG_FILE" && -s "$XMRIG_LOG_FILE" ]]; then
+        src="$XMRIG_LOG_FILE"
+    fi
+    if [[ ! -r "$src" || ! -s "$src" ]]; then
+        log_info "No XMRIG-BLADE logs available yet."
+        return 0
+    fi
+    section_hdr "XMRIG-BLADE LOGS (${src})"
+    read_clean_log_lines "$src" "$count"
+}
+
+print_status_human() {
+    local j; j="$(print_status_json)"
+    local active state mode threads tier affinity hs10 hs60 hs_max paused pool algo acc rej temp_c uptime_sec pending
+    active="$(jq -r '.active' <<< "$j")"
+    state="$(jq -r '.state' <<< "$j")"
+    mode="$(jq -r '.mode' <<< "$j")"
+    threads="$(jq -r '.threads' <<< "$j")"
+    tier="$(jq -r '.tier' <<< "$j")"
+    affinity="$(jq -r '.affinity' <<< "$j")"
+    hs10="$(jq -r '.hashrate_10s' <<< "$j")"
+    hs60="$(jq -r '.hashrate_60s' <<< "$j")"
+    hs_max="$(jq -r '.hashrate_highest' <<< "$j")"
+    paused="$(jq -r '.paused' <<< "$j")"
+    pool="$(jq -r '.pool' <<< "$j")"
+    algo="$(jq -r '.algo' <<< "$j")"
+    acc="$(jq -r '.shares_accepted' <<< "$j")"
+    rej="$(jq -r '.shares_rejected' <<< "$j")"
+    temp_c="$(jq -r '.temp_c' <<< "$j")"
+    uptime_sec="$(jq -r '.uptime_sec' <<< "$j")"
+    pending="$(jq -r '.pending_restore' <<< "$j")"
+
+    if [[ "$active" == "true" ]]; then
+        local summary tag="ACTIVE"
+        if [[ "$mode" == "mine" ]]; then
+            [[ "$paused" == "true" ]] && tag="PAUSED"
+            summary="${threads}T [${tier}] ${affinity} · 10s ${hs10} / 60s ${hs60} / peak ${hs_max} H/s · ${acc}/${rej} shares · ${temp_c}°C · ${uptime_sec}s"
+            [[ -n "$pool" ]] && summary+=" · ${pool} (${algo})"
+        else
+            summary="${mode^^} (${state}) · ${temp_c}°C · ${uptime_sec}s"
+        fi
+        log_ok "${tag}: ${summary}"
+        if [[ ! -t 0 ]]; then
+            notify_desktop "XMRIG-BLADE ${tag}" "$summary" "low"
+        fi
+    else
+        local msg="Standby · ${temp_c}°C$([[ "$pending" == "true" ]] && echo " · pending restore ledger")"
+        log_info "IDLE: ${msg}"
+        if [[ ! -t 0 ]]; then
+            notify_desktop "XMRIG-BLADE IDLE" "$msg" "low"
+        fi
+    fi
+}
+
+# Print complete hardware topology & precomputed 1..N profiles as JSON (NO root required).
+print_info_json() {
+    local default_n temp_c gov
+    default_n="$(default_sweet_spot_threads)"
+    temp_c="$(read_cpu_temp_c)"
+    gov="$(read_governor)"
+
+    local -a targets=() skipped=()
+    scan_interfering_units targets skipped
+
+    local targets_json="[]" skipped_json="[]"
+    if (( ${#targets[@]} > 0 )); then
+        targets_json="$(
+            for e in "${targets[@]}"; do
+                IFS='|' read -r _s u _ _ <<< "$e"
+                printf '%s\n' "$u"
+            done | jq -R . | jq -s .
+        )"
+    fi
+    if (( ${#skipped[@]} > 0 )); then
+        skipped_json="$(
+            for e in "${skipped[@]}"; do
+                IFS='|' read -r _s u _r <<< "$e"
+                printf '%s\n' "$u"
+            done | jq -R . | jq -s .
+        )"
+    fi
+
+    local primaries_json siblings_json
+    primaries_json="$(printf '%s\n' "${CORE_PRIMARIES[@]}" | jq -s '.')"
+    siblings_json="$(printf '%s\n' "${CORE_SIBLINGS[@]}" | jq -s '.')"
+
+    local profiles_json
+    profiles_json="$(
+        local n
+        for (( n = 1; n <= LOGICAL_CPUS; n++ )); do
+            compute_optimal_config "$n" 1
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+                "$OPT_THREADS" \
+                "$OPT_TIER" \
+                "$OPT_AFFINITY_HEX" \
+                "$OPT_RX_JSON" \
+                "$OPT_PRIORITY" \
+                "$OPT_NICE" \
+                "$( (( OPT_USE_1GB )) && echo true || echo false )" \
+                "$( (( OPT_NO_YIELD )) && echo true || echo false )" \
+                "$OPT_SOURCE" \
+                "$OPT_STRATEGY_NOTE"
+        done | jq -Rs '
+            split("\n") | map(select(length > 0) | split("\t") | {
+                threads: (.[0] | tonumber),
+                tier: .[1],
+                affinity: .[2],
+                cpus: (.[3] | fromjson),
+                priority: (.[4] | tonumber),
+                nice: (.[5] | tonumber),
+                use_1gb: (.[6] == "true"),
+                no_yield: (.[7] == "true"),
+                source: .[8],
+                strategy_note: .[9]
+            })
+        '
+    )"
+
+    jq -n \
+        --arg cpu_model "$CPU_MODEL" \
+        --arg cpu_asm "$CPU_ASM" \
+        --argjson phys_cores "$PHYS_CORES" \
+        --argjson logical_cpus "$LOGICAL_CPUS" \
+        --argjson l3_mib "$L3_MIB" \
+        --argjson l3_max_threads "$L3_MAX_THREADS" \
+        --argjson default_threads "$default_n" \
+        --arg governor "$gov" \
+        --arg temp_c "$temp_c" \
+        --argjson core_primaries "$primaries_json" \
+        --argjson core_siblings "$siblings_json" \
+        --argjson interfering_units "$targets_json" \
+        --argjson skipped_units "$skipped_json" \
+        --argjson profiles "$profiles_json" \
+        '{
+            cpu_model: $cpu_model,
+            cpu_asm: $cpu_asm,
+            phys_cores: $phys_cores,
+            logical_cpus: $logical_cpus,
+            l3_mib: $l3_mib,
+            l3_max_threads: $l3_max_threads,
+            default_threads: $default_threads,
+            governor: $governor,
+            temp_c: $temp_c,
+            core_primaries: $core_primaries,
+            core_siblings: $core_siblings,
+            interfering_units: $interfering_units,
+            skipped_units: $skipped_units,
+            profiles: $profiles
+        }'
+}
+
+# Launch the native YoRHa GTK4 overlay if available (returns 1 if not installed).
+launch_ui_overlay() {
+    local initial_mode="${1:-}"
+    local ui_bin=""
+    ui_bin="$(resolve_ui_bin)" || return 1
+    CLEANUP_DONE=1
+    if [[ -n "$initial_mode" ]]; then
+        exec "$ui_bin" --mode "$initial_mode"
+    else
+        exec "$ui_bin"
+    fi
+}
+
+usage() {
+    local max_t="${LOGICAL_CPUS:-N}"
+    (( LOGICAL_CPUS == 0 )) && max_t="N"
+    cat <<EOF
+xmrig-blade — Adaptive XMRig launcher, live manager, CPU offset optimizer & benchmark suite
+
+Usage:
+  xmrig-blade                      YoRHa GTK4 manager (non-TTY) or interactive TUI (TTY)
+  xmrig-blade --ui                 Open native YoRHa GTK4 live manager (no terminal needed)
+  xmrig-blade --tty                Force interactive terminal HUD
+  xmrig-blade <N>                  Launch XMRig for N threads (background if non-TTY, foreground if TTY)
+  xmrig-blade --mine <N>           Launch XMRig in foreground for N threads
+  xmrig-blade --start <N>          Start XMRig in background daemon mode (no terminal, auto-restore on --stop)
+  xmrig-blade --pause              Pause active background miner instantly via local API (no sudo)
+  xmrig-blade --resume             Resume paused background miner instantly via local API (no sudo)
+  xmrig-blade --toggle-pause       Toggle pause/resume on active background miner (no sudo)
+  xmrig-blade --stop               Stop active background session & restore systemd/hugepages/governor
+  xmrig-blade --status             Show active background session status (notification if non-TTY)
+  xmrig-blade --status-json        Output live daemon telemetry, per-thread hashrates & logs as JSON (no sudo)
+  xmrig-blade --bar                Output single-line yorhabar JSON widget payload (no sudo)
+  xmrig-blade --logs [N]           Show last N lines of live XMRig/daemon logs (default: 25)
+  xmrig-blade --info-json          Output CPU topology & optimal 1..N profiles as JSON (no sudo)
+  xmrig-blade --bench [N]          Benchmark CPU offset layouts for N threads
+  xmrig-blade --bench-bg <N>       Run benchmark for N threads in background daemon mode
+  xmrig-blade --sweep              Full thread-count sweep (4T..${max_t}T) with watts & temps
+  xmrig-blade --sweep-bg           Run full thread-count sweep in background daemon mode
+  xmrig-blade --gen [N]            Generate & copy XMRig commands for N threads (no sudo)
+  xmrig-blade --matrix             Print optimal CPU offset matrix for all 1..${max_t} threads
+  xmrig-blade --restore            Restore systemd services & hugepages from saved ledger
+
+Options:
+  --warmup <sec>       Benchmark warmup seconds (default: ${BENCH_WARMUP})
+  --duration <sec>     Benchmark measurement seconds (default: ${BENCH_DURATION})
+  --pool-bench         Benchmark against configured pool instead of offline --stress
+  --pool <host:port>   Override pool URL
+  --user <wallet>      Override wallet / user
+  --pass <worker>      Override worker / pass
+  --algo <algo>        Override algorithm (default: ${ALGO})
+  --keep-bt            Never stop bluetooth.service
+  --force-bt           Stop bluetooth.service even if a device is connected
+  --no-isolate         Do not touch systemd services
+  --theoretical        Ignore cached benchmark winners and use pure topology offsets
+  -h, --help           Show this help
+EOF
+}
+
+main() {
+    local mode="" arg_threads="" worker_submode="" log_lines="25"
+
+    while (( $# > 0 )); do
+        case "$1" in
+            --ui)           FORCE_UI=1 ;;
+            --tty)          FORCE_TTY=1 ;;
+            --mine|-m)
+                mode="mine"
+                if (( $# > 1 )) && [[ "$2" =~ ^[0-9]+$ ]]; then arg_threads="$2"; shift; fi
+                ;;
+            --start)
+                mode="start"
+                if (( $# > 1 )) && [[ "$2" =~ ^[0-9]+$ ]]; then arg_threads="$2"; shift; fi
+                ;;
+            --pause)        mode="pause" ;;
+            --resume)       mode="resume" ;;
+            --toggle-pause) mode="toggle-pause" ;;
+            --stop)         mode="stop" ;;
+            --status)       mode="status" ;;
+            --status-json)  mode="status-json" ;;
+            --bar)          mode="bar" ;;
+            --logs)
+                mode="logs"
+                if (( $# > 1 )) && [[ "$2" =~ ^[0-9]+$ ]]; then log_lines="$2"; shift; fi
+                ;;
+            --info-json)    mode="info-json" ;;
+            --bench|-b)
+                mode="bench"
+                if (( $# > 1 )) && [[ "$2" =~ ^[0-9]+$ ]]; then arg_threads="$2"; shift; fi
+                ;;
+            --bench-bg)
+                mode="bench-bg"
+                if (( $# > 1 )) && [[ "$2" =~ ^[0-9]+$ ]]; then arg_threads="$2"; shift; fi
+                ;;
+            --sweep|-s)     mode="sweep" ;;
+            --sweep-bg)     mode="sweep-bg" ;;
+            --daemon-worker)
+                mode="daemon-worker"
+                worker_submode="${2:?--daemon-worker requires submode}"
+                shift
+                if (( $# > 1 )) && [[ "$2" =~ ^[0-9]+$ ]]; then arg_threads="$2"; shift; fi
+                ;;
+            --gen|-g)
+                mode="gen"
+                if (( $# > 1 )) && [[ "$2" =~ ^[0-9]+$ ]]; then arg_threads="$2"; shift; fi
+                ;;
+            --matrix)       mode="matrix" ;;
+            --restore)      mode="restore" ;;
+            --warmup)       BENCH_WARMUP="${2:?--warmup requires seconds}"; shift ;;
+            --duration)     BENCH_DURATION="${2:?--duration requires seconds}"; shift ;;
+            --pool-bench)   BENCH_USE_POOL=1 ;;
+            --pool)         POOL_URL="${2:?--pool requires url}"; shift ;;
+            --user)         POOL_USER="${2:?--user requires wallet}"; shift ;;
+            --pass)         POOL_PASS="${2:?--pass requires worker}"; shift ;;
+            --algo)         ALGO="${2:?--algo requires algorithm}"; shift ;;
+            --keep-bt)      KEEP_BT=1 ;;
+            --force-bt)     FORCE_BT=1 ;;
+            --no-isolate)   NO_SERVICE_TOUCH=1 ;;
+            --theoretical)  FORCE_THEORETICAL=1 ;;
+            -h|--help)      CLEANUP_DONE=1; usage; exit 0 ;;
+            [0-9]*)
+                if [[ -z "$arg_threads" && "$1" =~ ^[0-9]+$ ]]; then
+                    arg_threads="$1"
+                    [[ -z "$mode" ]] && mode="auto-mine"
+                else
+                    log_err "Unexpected argument: $1"
+                    exit 1
+                fi
+                ;;
+            *)
+                log_err "Unknown option: $1"
+                usage
+                exit 1
+                ;;
+        esac
+        shift
+    done
+
+    # Fast-path modes that do not need a sysfs CPU topology scan (keeps bar & UI polling ultra-light).
+    case "$mode" in
+        status)       CLEANUP_DONE=1; print_status_human; return 0 ;;
+        status-json)  CLEANUP_DONE=1; print_status_json; return 0 ;;
+        bar)          CLEANUP_DONE=1; print_bar_json; return 0 ;;
+        pause)        daemon_rpc_control pause; return $? ;;
+        resume)       daemon_rpc_control resume; return $? ;;
+        toggle-pause) daemon_rpc_control toggle; return $? ;;
+        logs)         print_logs_human "$log_lines"; return 0 ;;
+        stop)         stop_daemon_cmd; return 0 ;;
+    esac
+
+    local want_gui=0
+    if (( FORCE_TTY == 0 )); then
+        if (( FORCE_UI == 1 )) || [[ ! -t 0 && -n "$ORIG_WAYLAND" ]]; then
+            want_gui=1
+        fi
+    fi
+
+    # Instant GUI manager launch without redundant topology scan
+    if [[ -z "$mode" ]] && (( want_gui )) && launch_ui_overlay; then
+        return 0
+    fi
+
+    detect_cpu_topology
+
+    if [[ -n "$arg_threads" ]] && (( arg_threads < 1 || arg_threads > LOGICAL_CPUS )); then
+        log_err "Thread count must be between 1 and ${LOGICAL_CPUS} (got: ${arg_threads})."
+        exit 1
+    fi
+
+    local default_n; default_n="$(default_sweet_spot_threads)"
+
+    case "$mode" in
+        "")
+            interactive_flow
+            ;;
+        auto-mine)
+            if [[ ! -t 0 ]]; then
+                start_daemon mine "$arg_threads"
+            else
+                run_miner "$arg_threads"
+            fi
+            ;;
+        mine)
+            if [[ -z "$arg_threads" ]]; then
+                if (( want_gui )) && launch_ui_overlay mine; then return 0; fi
+                interactive_flow
+                return
+            fi
+            run_miner "$arg_threads"
+            ;;
+        start)
+            [[ -z "$arg_threads" ]] && arg_threads="$default_n"
+            start_daemon mine "$arg_threads"
+            ;;
+        info-json)
+            CLEANUP_DONE=1
+            print_info_json
+            ;;
+        bench)
+            if [[ -z "$arg_threads" ]]; then
+                if (( want_gui )) && launch_ui_overlay bench; then return 0; fi
+                render_banner
+                prompt_thread_input arg_threads \
+                    "Benchmark how many threads? ${C_MUTED}[1-${LOGICAL_CPUS}, default ${default_n}]:" \
+                    1 "$LOGICAL_CPUS" "$default_n"
+            fi
+            if [[ ! -t 0 ]]; then
+                start_daemon bench "$arg_threads"
+            else
+                run_benchmark_for_threads "$arg_threads"
+                cleanup_handler
+                prompt_wait_close
+            fi
+            ;;
+        bench-bg)
+            [[ -z "$arg_threads" ]] && arg_threads="$default_n"
+            start_daemon bench "$arg_threads"
+            ;;
+        sweep)
+            if [[ ! -t 0 ]]; then
+                start_daemon sweep
+            else
+                run_full_sweep
+                cleanup_handler
+                prompt_wait_close
+            fi
+            ;;
+        sweep-bg)
+            start_daemon sweep
+            ;;
+        daemon-worker)
+            run_daemon_worker "$worker_submode" "$arg_threads"
+            ;;
+        gen)
+            CLEANUP_DONE=1
+            if [[ -z "$arg_threads" ]]; then
+                if (( want_gui )) && launch_ui_overlay gen; then return 0; fi
+                render_banner
+                prompt_thread_input arg_threads \
+                    "Generate commands for how many threads? ${C_MUTED}[1-${LOGICAL_CPUS}, default ${default_n}]:" \
+                    1 "$LOGICAL_CPUS" "$default_n"
+            fi
+            print_commands_for_threads "$arg_threads"
+            prompt_wait_close
+            ;;
+        matrix)
+            CLEANUP_DONE=1
+            print_full_command_matrix
+            prompt_wait_close
+            ;;
+        restore)
+            require_root_or_reexec --restore
+            CLEANUP_DONE=1
+            if [[ ! -f "$RESTORE_LEDGER" && ! -f "$SYS_STATE_FILE" ]]; then
+                log_ok "Nothing to restore — no pending isolation ledger found."
+                [[ ! -t 0 ]] && notify_desktop "XMRIG-BLADE" "Nothing to restore — system already clean." "low"
+            else
+                restore_system
+            fi
+            signal_yorhabar
+            prompt_wait_close
+            ;;
+    esac
+}
+
+main "$@"

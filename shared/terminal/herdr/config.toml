@@ -1,0 +1,96 @@
+# Herdr configuration — ported from shared/terminal/tmux/core.conf
+onboarding = false
+
+[theme]
+name = "terminal"
+
+[theme.custom]
+panel_bg = "#000000"
+sidebar_bg = "#000000"
+accent = "#ffffff"
+
+[terminal]
+# Inherit current pane directory for new tabs and splits (tmux #{pane_current_path})
+new_cwd = "follow"
+
+[keys]
+# Prefix (tmux: set -g prefix C-a)
+prefix = "ctrl+a"
+
+# Tabs / Windows
+new_tab = "prefix+t"
+previous_tab = "prefix+ctrl+p"
+next_tab = "prefix+ctrl+n"
+rename_tab = "prefix+r"
+move_tab_previous = "prefix+ctrl+left"
+move_tab_next = "prefix+ctrl+right"
+switch_tab = "prefix+1..9"
+
+# Panes & Splits
+split_vertical = "prefix+v"
+split_horizontal = "prefix+s"
+close_pane = "prefix+c"
+# Back-and-forth to last pane (prefix+ctrl+a is reserved in Herdr to send literal Ctrl-a)
+last_pane = "prefix+a"
+focus_pane_left = "prefix+h"
+focus_pane_down = "prefix+j"
+focus_pane_up = "prefix+k"
+focus_pane_right = "prefix+l"
+
+# Direct Pane Resizing (tmux: , . - =)
+resize_pane_left = "prefix+comma"
+resize_pane_right = "prefix+."
+resize_pane_down = "prefix+minus"
+resize_pane_up = "prefix+="
+resize_mode = "prefix+alt+r"
+
+# Session / Workspace / Config
+detach = "prefix+ctrl+d"
+workspace_picker = ["prefix+ctrl+s", "prefix+w"]
+reload_config = "prefix+shift+r"
+settings = "prefix+shift+s"
+
+# Scrollback (tmux: Enter -> vi copy-mode; opens in $EDITOR)
+edit_scrollback = "prefix+enter"
+
+# New tab in $HOME (tmux: bind ^C new-window -c "$HOME")
+[[keys.command]]
+key = "prefix+ctrl+c"
+type = "shell"
+command = "herdr tab create --cwd ~ --focus"
+
+# Swap pane (tmux: bind x swap-pane -D)
+[[keys.command]]
+key = "prefix+x"
+type = "shell"
+command = "herdr pane swap --current --direction right || herdr pane swap --current --direction down || herdr pane swap --current --direction left || herdr pane swap --current --direction up"
+
+# Lazygit popup (tmux: bind ^G display-popup -w80% -h80% -E lazygit)
+[[keys.command]]
+key = "prefix+ctrl+g"
+type = "popup"
+command = "lazygit"
+width = "80%"
+height = "80%"
+
+# Claude Code popup (tmux: bind ^Y display-popup -w80% -h80% claude)
+[[keys.command]]
+key = "prefix+ctrl+y"
+type = "popup"
+command = "claude"
+width = "80%"
+height = "80%"
+
+[ui]
+mouse_capture = true
+copy_on_select = true
+prompt_new_tab_name = false
+tab_bar_position = "bottom"
+pane_borders = "auto"
+pane_outer_borders = false
+pane_gaps = false
+pane_scrollbars = false
+sidebar_collapsed_mode = "compact"
+
+[advanced]
+scrollback_limit_bytes = 10000000

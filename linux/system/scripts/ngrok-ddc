@@ -1,0 +1,813 @@
+#!/usr/bin/env python3
+"""Standalone ngrok (:8080) & ddc-slider manager for CLI and yorhabar.
+
+Provides ngrok tunnel management and DDC/CI brightness hooks directly via CLI
+from `$PATH` or as a custom JSON module in yorhabar.
+
+Usage:
+  ngrok-ddc --start         Start `ngrok http 8080 --host-header=rewrite`
+  ngrok-ddc --stop          Stop running `ngrok http 8080` processes
+  ngrok-ddc --restart       Restart ngrok, copy URL, and notify WhatsApp
+  ngrok-ddc --copy          Copy Odara App URL message (or start if down)
+  ngrok-ddc --click         Alias for --copy
+  ngrok-ddc --brightness    Control brightness: popup | up | down | set <0-100>
+  ngrok-ddc --bar           Print yorhabar JSON line and observe tunnel state
+"""
+
+import fcntl
+import html
+import json
+import os
+import select
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Callable
+from urllib.parse import urlparse
+
+PORT = "8080"
+API = "http://127.0.0.1:4040/api/tunnels"
+SIGNAL = "12"  # matches custom:ngrok signal in yorhabar/config.toml
+ICON_NGROK = "󰖟"
+
+CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "ngrok-tunnel"
+LOCK = CACHE_DIR / f"ngrok-{PORT}.lock"
+LOG = CACHE_DIR / f"ngrok-{PORT}.log"
+STATE = CACHE_DIR / f"ngrok-{PORT}.state.json"
+
+# Outside this repo. One phone, JID, or unique chat name per line.
+WHATSAPP = Path.home() / ".config" / "ngrok-tunnel" / "whatsapp"
+
+
+def alphanumeric(url: str) -> str:
+    """Return the subdomain label of an ngrok URL."""
+    host = urlparse(url).hostname or url
+    return host.split(".", 1)[0] or host
+
+
+def pango(text: str) -> str:
+    """Escape text for Pango markup."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def fetch_api() -> dict | None:
+    """Return ngrok agent API JSON payload, or None when unreachable."""
+    try:
+        with urllib.request.urlopen(API, timeout=0.5) as resp:
+            data = json.load(resp)
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, TimeoutError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def public_url(data: dict | None) -> str | None:
+    """Return public URL forwarding to PORT, preferring https over http."""
+    tunnels = (data or {}).get("tunnels") or []
+    found: list[tuple[bool, str]] = []
+    for tunnel in tunnels:
+        if not isinstance(tunnel, dict):
+            continue
+        addr = str((tunnel.get("config") or {}).get("addr") or "")
+        if addr.rsplit(":", 1)[-1].split("/")[0] != PORT:
+            continue
+        url = str(tunnel.get("public_url") or "")
+        if url:
+            found.append((tunnel.get("proto") == "https", url))
+    if not found:
+        return None
+    found.sort(key=lambda item: not item[0])
+    return found[0][1]
+
+
+def ngrok_http_pids() -> list[int]:
+    """Return PIDs running `ngrok http <PORT>`."""
+    found: list[int] = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            continue
+        args = [arg for arg in raw.decode(errors="replace").split("\0") if arg]
+        if len(args) >= 3 and Path(args[0]).name == "ngrok" and args[1] == "http" and args[2] == PORT:
+            found.append(int(pid))
+    return found
+
+
+def ngrok_http_running() -> bool:
+    return bool(ngrok_http_pids())
+
+
+def payload() -> dict:
+    """Build current ngrok tunnel status dictionary."""
+    data = fetch_api()
+    url = public_url(data)
+    if url:
+        label = alphanumeric(url)
+        return {
+            "text": f"{ICON_NGROK}  {label}",
+            "class": "up",
+            "alt": "up",
+            "tooltip": pango(f"{url}\nclick to copy the message\nright-click to restart"),
+            "url": url,
+        }
+    if data is None and ngrok_http_running():
+        return {
+            "text": f"{ICON_NGROK}  …",
+            "class": "starting",
+            "alt": "starting",
+            "tooltip": f"starting ngrok http {PORT}",
+        }
+    if data is not None:
+        return {
+            "text": ICON_NGROK,
+            "class": "error",
+            "alt": "error",
+            "tooltip": f"ngrok is up but not forwarding :{PORT}",
+        }
+    return {
+        "text": ICON_NGROK,
+        "class": "down",
+        "alt": "down",
+        "tooltip": f"click to start ngrok http {PORT}\nright-click to restart",
+    }
+
+
+def bar_line(info: dict) -> str:
+    return json.dumps({
+        "text": info.get("text", ICON_NGROK),
+        "class": info.get("class", "down"),
+        "alt": info.get("alt", "down"),
+        "tooltip": info.get("tooltip", ""),
+    }, ensure_ascii=False)
+
+
+def signal_bar() -> None:
+    """Best-effort yorhabar refresh when yorhabar is running."""
+    subprocess.run(["pkill", f"-RTMIN+{SIGNAL}", "-x", "yorhabar"], check=False)
+
+
+def tunnel_message(url: str) -> tuple[str, str]:
+    """Return plain-text and HTML clipboard payloads for the Odara App link."""
+    title = "Tunel Ngrok do Odara App reiniciado 🥷:"
+    plain = f"{title}\n\n{url}"
+    href = html.escape(url, quote=True)
+    document = (
+        "<!DOCTYPE html>"
+        "<html lang=\"pt-BR\"><head><meta charset=\"utf-8\"></head><body>"
+        "<article>"
+        f"<p>{html.escape(title)}</p>"
+        f"<p><a href=\"{href}\">{href}</a></p>"
+        "</article></body></html>"
+    )
+    return plain, document
+
+
+def copy_plain(text: str) -> bool:
+    if not shutil.which("wl-copy"):
+        return False
+    result = subprocess.run(["wl-copy"], input=text.encode(), check=False)
+    return result.returncode == 0
+
+
+def copy_message(url: str) -> bool:
+    plain, document = tunnel_message(url)
+    if os.environ.get("WAYLAND_DISPLAY") and os.environ.get("XDG_RUNTIME_DIR"):
+        if serve_rich_clipboard(plain, document):
+            return True
+    return copy_plain(plain)
+
+
+def notify(title: str, body: str, urgency: str = "low") -> None:
+    if not shutil.which("notify-send"):
+        return
+    subprocess.run(
+        ["notify-send", "-a", title, "-u", urgency, title, body],
+        check=False,
+    )
+
+
+def wacli_bin() -> str | None:
+    found = shutil.which("wacli")
+    if found:
+        return found
+    for candidate in (Path.home() / ".local" / "bin" / "wacli", Path("/usr/bin/wacli")):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def whatsapp_recipients() -> list[str]:
+    try:
+        lines = WHATSAPP.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return []
+    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
+
+
+def load_state() -> dict:
+    for candidate in (STATE,):
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeError):
+            continue
+        if isinstance(data, dict) and data.get("seen"):
+            return {"seen": True, "up": bool(data.get("up")), "url": str(data.get("url") or "")}
+    return {}
+
+
+def tunnel_transition(state: dict, url: str | None) -> tuple[dict, bool]:
+    """Record first URL; treat returning up or changing URL as a restart."""
+    if not url:
+        if state.get("up"):
+            return {**state, "up": False}, False
+        return state, False
+    restarted = bool(state.get("seen")) and (not state.get("up") or state.get("url") != url)
+    return {"seen": True, "up": True, "url": url}, restarted
+
+
+def observe_tunnel(url: str | None) -> None:
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(LOCK, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        state = load_state()
+        new_state, restarted = tunnel_transition(state, url)
+        if new_state != state:
+            STATE.write_text(json.dumps(new_state, ensure_ascii=False), encoding="utf-8")
+    finally:
+        os.close(fd)
+    if restarted and url:
+        queue_whatsapp(tunnel_message(url)[0])
+
+
+def queue_whatsapp(text: str, notify_empty: bool = False) -> None:
+    targets = whatsapp_recipients()
+    if not targets:
+        if notify_empty:
+            notify("ngrok", f"Nenhum destinatário em {WHATSAPP}", "normal")
+        return
+    if wacli_bin() is None:
+        notify("ngrok", "wacli não está instalado", "normal")
+        return
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "--whatsapp"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    assert proc.stdin is not None
+    proc.stdin.write(json.dumps({"text": text, "to": targets}, ensure_ascii=False).encode())
+    proc.stdin.close()
+
+
+def whatsapp_command(binary: str, target: str, text: str) -> list[str]:
+    return [
+        binary, "--lock-wait", "35s",
+        "send", "text",
+        "--to", target,
+        "--message", text,
+        "--no-preview",
+    ]
+
+
+def send_whatsapp() -> int:
+    try:
+        data = json.loads(sys.stdin.buffer.read().decode())
+        text = str(data["text"])
+        targets = [str(item) for item in data["to"]]
+    except (OSError, json.JSONDecodeError, KeyError, UnicodeError, TypeError):
+        return 1
+    binary = wacli_bin()
+    if binary is None:
+        notify("ngrok", "wacli não está instalado", "normal")
+        return 1
+    running: list[tuple[str, subprocess.Popen[bytes]]] = []
+    for target in targets:
+        running.append((target, subprocess.Popen(
+            whatsapp_command(binary, target, text),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )))
+    sent: list[str] = []
+    failed: list[str] = []
+    for target, proc in running:
+        try:
+            stdout, stderr = proc.communicate(timeout=50)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            failed.append(target)
+            continue
+        if proc.returncode == 0:
+            sent.append(target)
+            continue
+        failed.append(target)
+        detail = (stderr or stdout or b"").decode(errors="replace").strip()
+        try:
+            LOG.parent.mkdir(parents=True, exist_ok=True)
+            with LOG.open("a", encoding="utf-8") as log:
+                log.write(f"whatsapp {target}: {detail}\n")
+        except OSError:
+            pass
+    if failed:
+        notify("ngrok", "WhatsApp falhou para " + ", ".join(failed), "normal")
+        return 1
+    if sent:
+        notify("ngrok", "WhatsApp enviado para " + ", ".join(sent))
+    return 0
+
+
+# Caller holds LOCK.
+def spawn_ngrok() -> str:
+    if not shutil.which("ngrok"):
+        return "missing"
+    if public_url(fetch_api()) or ngrok_http_running():
+        return "running"
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOG, "ab") as log:
+        subprocess.Popen(
+            ["ngrok", "http", PORT, "--host-header=rewrite"],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    return "started"
+
+
+def start_ngrok() -> str:
+    if not shutil.which("ngrok"):
+        return "missing"
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(LOCK, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return spawn_ngrok()
+    finally:
+        os.close(fd)
+
+
+def stop_ngrok() -> bool:
+    for pid in ngrok_http_pids():
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    for _ in range(25):
+        if not ngrok_http_running() and public_url(fetch_api()) is None:
+            return True
+        time.sleep(0.2)
+    for pid in ngrok_http_pids():
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    time.sleep(0.2)
+    return not ngrok_http_running() and public_url(fetch_api()) is None
+
+
+# Caller holds LOCK.
+def mark_down() -> None:
+    state = load_state()
+    new_state, _restarted = tunnel_transition(state, None)
+    if new_state != state:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(new_state, ensure_ascii=False), encoding="utf-8")
+
+
+def arm_waiter() -> None:
+    subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "--wait-signal"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def stop() -> int:
+    if not ngrok_http_running() and public_url(fetch_api()) is None:
+        notify("ngrok", f"ngrok http {PORT} já está parado")
+        return 0
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(LOCK, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        stopped = stop_ngrok()
+        if stopped:
+            mark_down()
+    finally:
+        os.close(fd)
+    signal_bar()
+    if not stopped:
+        notify("ngrok", f"falha ao parar ngrok http {PORT}", "critical")
+        return 1
+    notify("ngrok", f"ngrok http {PORT} encerrado")
+    return 0
+
+
+def restart() -> int:
+    if not shutil.which("ngrok"):
+        notify("ngrok", "ngrok is not installed", "critical")
+        return 1
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(LOCK, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            notify("ngrok", "restart already in progress")
+            return 1
+        notify("ngrok", f"restarting ngrok http {PORT}")
+        if not stop_ngrok():
+            notify("ngrok", f"failed to stop ngrok http {PORT}", "critical")
+            signal_bar()
+            return 1
+        mark_down()
+        started = spawn_ngrok()
+    finally:
+        os.close(fd)
+    if started != "started":
+        notify("ngrok", "ngrok did not restart", "critical")
+        signal_bar()
+        return 1
+    signal_bar()
+    arm_waiter()
+    return 0
+
+
+def wait_and_signal() -> None:
+    """Poll until the public URL shows up, record state, copy, and notify."""
+    url = None
+    for _ in range(30):
+        url = public_url(fetch_api())
+        if url:
+            break
+        time.sleep(0.4)
+    observe_tunnel(url)
+    signal_bar()
+    if not url:
+        notify("ngrok", f"ngrok iniciou, mas a URL pública :{PORT} não respondeu a tempo", "normal")
+        return
+    plain, _document = tunnel_message(url)
+    notify("ngrok", plain, "low" if copy_message(url) else "normal")
+
+
+def click() -> int:
+    """Copy Odara message if tunnel is up, otherwise start ngrok."""
+    url = public_url(fetch_api())
+    if url:
+        plain, _document = tunnel_message(url)
+        if copy_message(url):
+            notify("ngrok", plain)
+            return 0
+        notify("ngrok", "failed to copy the tunnel message", "critical")
+        return 1
+    if ngrok_http_running():
+        notify("ngrok", f"tunnel to :{PORT} is still starting")
+        signal_bar()
+        return 0
+    started = start_ngrok()
+    if started == "missing":
+        notify("ngrok", "ngrok is not installed", "critical")
+        return 1
+    if started == "running":
+        notify("ngrok", f"ngrok is up but not forwarding :{PORT}", "normal")
+        signal_bar()
+        return 1
+    notify("ngrok", f"starting ngrok http {PORT}")
+    signal_bar()
+    arm_waiter()
+    return 0
+
+
+def send_current_whatsapp() -> int:
+    url = public_url(fetch_api())
+    if not url:
+        notify("ngrok", f"nenhum túnel ativo em :{PORT}", "normal")
+        return 1
+    queue_whatsapp(tunnel_message(url)[0], notify_empty=True)
+    return 0
+
+
+# ── Wayland rich clipboard (wlr-data-control / ext-data-control) ──────
+
+
+def _pad(size: int) -> int:
+    return (size + 3) & ~3
+
+
+def _enc_str(text: str) -> bytes:
+    raw = text.encode() + b"\0"
+    return struct.pack("<I", len(raw)) + raw + b"\0" * (_pad(len(raw)) - len(raw))
+
+
+def _dec_str(buf: bytes, offset: int) -> tuple[str, int]:
+    (size,) = struct.unpack_from("<I", buf, offset)
+    text = buf[offset + 4:offset + 4 + size - 1].decode()
+    return text, offset + _pad(4 + size)
+
+
+class ClipboardSession:
+    """Owns the Wayland selection until another copy replaces it."""
+
+    def __init__(self, parts: dict[str, bytes]):
+        runtime = os.environ["XDG_RUNTIME_DIR"]
+        display = os.environ["WAYLAND_DISPLAY"]
+        self.parts = parts
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(os.path.join(runtime, display))
+        self.sock.set_inheritable(False)
+        self.buf = b""
+        self.fds: list[int] = []
+        self.next_id = 2
+        self.source = 0
+        self.device = 0
+        self.held = {"selection": 0, "primary": 0}
+
+    def alloc(self) -> int:
+        object_id = self.next_id
+        self.next_id += 1
+        return object_id
+
+    def send(self, object_id: int, opcode: int, body: bytes = b"") -> None:
+        header = struct.pack("<IHH", object_id, opcode, 8 + len(body))
+        self.sock.sendall(header + body)
+
+    def publish(self) -> None:
+        registry = self.alloc()
+        self.send(1, 1, struct.pack("<I", registry))
+        globals_ = self._collect_globals(registry)
+        seat = next(item for item in globals_ if item[1] == "wl_seat")
+        manager = next(
+            item for item in globals_
+            if item[1] in ("zwlr_data_control_manager_v1", "ext_data_control_manager_v1")
+        )
+        seat_id = self._bind(registry, seat, 1)
+        manager_id = self._bind(registry, manager, 1)
+        self.device = self.alloc()
+        self.source = self.alloc()
+        self.send(manager_id, 1, struct.pack("<II", self.device, seat_id))
+        self.send(manager_id, 0, struct.pack("<I", self.source))
+        for mime in self.parts:
+            self.send(self.source, 0, _enc_str(mime))
+        self.send(self.device, 0, struct.pack("<I", self.source))
+        self._roundtrip()
+
+    def serve(self) -> None:
+        while True:
+            ready, _, _ = select.select([self.sock], [], [])
+            if not ready:
+                continue
+            self._recv()
+            if not self._handle(self._messages()):
+                return
+
+    def _bind(self, registry: int, item: tuple[int, str, int], version: int) -> int:
+        object_id = self.alloc()
+        name, interface, advertised = item
+        body = struct.pack("<I", name) + _enc_str(interface)
+        body += struct.pack("<II", min(version, advertised), object_id)
+        self.send(registry, 0, body)
+        return object_id
+
+    def _collect_globals(self, registry: int) -> list[tuple[int, str, int]]:
+        found: list[tuple[int, str, int]] = []
+        callback = self.alloc()
+        self.send(1, 0, struct.pack("<I", callback))
+        seen = False
+        while not seen:
+            self._recv()
+            for object_id, opcode, body in self._messages():
+                self._check_display(object_id, opcode, body)
+                if object_id == registry and opcode == 0:
+                    name = struct.unpack_from("<I", body)[0]
+                    interface, offset = _dec_str(body, 4)
+                    version = struct.unpack_from("<I", body, offset)[0]
+                    found.append((name, interface, version))
+                if object_id == callback and opcode == 0:
+                    seen = True
+        return found
+
+    def _roundtrip(self) -> None:
+        callback = self.alloc()
+        self.send(1, 0, struct.pack("<I", callback))
+        seen = False
+        while not seen:
+            self._recv()
+            messages = self._messages()
+            if not self._handle(messages, callback):
+                raise OSError("clipboard selection was cancelled")
+            seen = any(object_id == callback and opcode == 0 for object_id, opcode, _body in messages)
+
+    def _recv(self) -> None:
+        data, ancillary, _flags, _addr = self.sock.recvmsg(1 << 16, socket.CMSG_SPACE(256))
+        if not data:
+            raise EOFError("wayland display hung up")
+        for level, kind, body in ancillary:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                count = len(body) // 4
+                self.fds.extend(struct.unpack("=" + "i" * count, body[:count * 4]))
+        self.buf += data
+
+    def _messages(self) -> list[tuple[int, int, bytes]]:
+        messages = []
+        while len(self.buf) >= 8:
+            object_id, opcode, size = struct.unpack_from("<IHH", self.buf)
+            if size < 8 or len(self.buf) < size:
+                break
+            messages.append((object_id, opcode, self.buf[8:size]))
+            self.buf = self.buf[size:]
+        return messages
+
+    def _check_display(self, object_id: int, opcode: int, body: bytes) -> None:
+        if object_id == 1 and opcode == 0:
+            message, _offset = _dec_str(body, 8)
+            raise OSError(message)
+
+    def _handle(self, messages: list[tuple[int, int, bytes]], ignore: int = 0) -> bool:
+        for object_id, opcode, body in messages:
+            self._check_display(object_id, opcode, body)
+            if object_id == ignore:
+                continue
+            if object_id == self.device and opcode in (1, 3) and len(body) >= 4:
+                slot = "selection" if opcode == 1 else "primary"
+                incoming = struct.unpack_from("<I", body)[0]
+                previous = self.held[slot]
+                if previous:
+                    self.send(previous, 1)
+                self.held[slot] = incoming
+            elif object_id == self.device and opcode == 2:
+                return False
+            elif object_id == self.source and opcode == 0:
+                mime, _offset = _dec_str(body, 0)
+                fd = self.fds.pop(0)
+                try:
+                    view = memoryview(self.parts.get(mime, b""))
+                    while view:
+                        view = view[os.write(fd, view):]
+                finally:
+                    os.close(fd)
+            elif object_id == self.source and opcode == 1:
+                self.send(self.source, 1)
+                return False
+        return True
+
+
+def serve_clipboard() -> int:
+    try:
+        data = json.loads(sys.stdin.buffer.read().decode())
+        plain = str(data["plain"])
+        document = str(data["html"])
+        session = ClipboardSession({
+            "text/html": document.encode(),
+            "text/plain;charset=utf-8": plain.encode(),
+            "text/plain": plain.encode(),
+            "UTF8_STRING": plain.encode(),
+        })
+        session.publish()
+    except (OSError, EOFError, KeyError, json.JSONDecodeError, UnicodeError, StopIteration, struct.error, IndexError):
+        sys.stdout.buffer.write(b"err\n")
+        sys.stdout.buffer.flush()
+        return 1
+    sys.stdout.buffer.write(b"ok\n")
+    sys.stdout.buffer.flush()
+    try:
+        session.serve()
+    except (OSError, EOFError, struct.error, IndexError):
+        return 1
+    return 0
+
+
+def serve_rich_clipboard(plain: str, document: str) -> bool:
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "--serve-clipboard"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    proc.stdin.write(json.dumps({"plain": plain, "html": document}, ensure_ascii=False).encode())
+    proc.stdin.close()
+    if not select.select([proc.stdout], [], [], 2)[0]:
+        proc.kill()
+        proc.wait(timeout=1)
+        return False
+    ok = proc.stdout.readline().strip() == b"ok"
+    proc.stdout.close()
+    if not ok:
+        proc.wait(timeout=1)
+    return ok
+
+
+# ── DDC Brightness (ddc-slider) ────────────────────────────────────────
+
+
+def ddc_slider_bin() -> str | None:
+    found = shutil.which("ddc-slider")
+    if found:
+        return found
+    for candidate in (Path.home() / ".cargo" / "bin" / "ddc-slider", Path.home() / ".local" / "bin" / "ddc-slider"):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def ddc_cached_status() -> tuple[str, int | None]:
+    """Read cached monitor model and brightness percentage without blocking."""
+    display = os.environ.get("DDC_DISPLAY", "1")
+    cache_base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+    cache_file = cache_base / "ddc-slider" / display / "brightness.json"
+    try:
+        data = json.loads(cache_file.read_text(encoding="utf-8"))
+        model = str((data.get("monitor") or {}).get("model") or f"Display {display}")
+        br = data.get("brightness") or {}
+        current = int(br["current"])
+        maximum = int(br["max"])
+        if maximum > 0:
+            pct = max(0, min(100, round(current * 100 / maximum)))
+            return model, pct
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        pass
+    return f"Display {display}", None
+
+
+def run_ddc(args: list[str], detach: bool = False) -> int:
+    binary = ddc_slider_bin()
+    if binary is None:
+        notify("ddc-slider", "ddc-slider não encontrado no PATH", "critical")
+        return 1
+    if detach:
+        subprocess.Popen(
+            [binary, *args],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return 0
+    res = subprocess.run([binary, *args], capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or f"exit {res.returncode}").strip()
+        notify("ddc-slider", detail, "normal")
+    return res.returncode
+
+
+def handle_brightness_cli(args: list[str]) -> int:
+    action = args[0] if args else "popup"
+    if action == "popup":
+        return run_ddc(["popup"], detach=True)
+    if action in ("up", "down"):
+        step = args[1] if len(args) > 1 else "10"
+        return run_ddc([action, "--step", step])
+    if action == "set":
+        if len(args) < 2:
+            sys.stderr.write("Uso: ngrok-ddc --brightness set <0-100>\n")
+            return 1
+        return run_ddc(["set", args[1]])
+    sys.stderr.write("Uso: ngrok-ddc --brightness [popup|up|down|set <0-100>]\n")
+    return 1
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args or "--help" in args or "-h" in args:
+        print((__doc__ or "").strip())
+        return 0
+    if "--serve-clipboard" in args:
+        return serve_clipboard()
+    if "--whatsapp" in args:
+        return send_whatsapp()
+    if "--wait-signal" in args:
+        wait_and_signal()
+        return 0
+    if "--bar" in args:
+        info = payload()
+        observe_tunnel(info.get("url"))
+        print(bar_line(info), flush=True)
+        return 0
+    if "--start" in args or "--click" in args or "--copy" in args:
+        return click()
+    if "--stop" in args:
+        return stop()
+    if "--restart" in args:
+        return restart()
+    if "--brightness" in args:
+        idx = args.index("--brightness")
+        return handle_brightness_cli(args[idx + 1:])
+    sys.stderr.write(f"Argumento desconhecido: {' '.join(args)}\n")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
