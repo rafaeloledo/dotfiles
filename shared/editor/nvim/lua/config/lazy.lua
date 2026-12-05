@@ -1,5 +1,4 @@
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-
 if not (vim.uv or vim.loop).fs_stat(lazypath) then
   local lazyrepo = "https://github.com/folke/lazy.nvim.git"
   local out = vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
@@ -13,7 +12,6 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
     os.exit(1)
   end
 end
-
 vim.opt.rtp:prepend(lazypath)
 
 vim.g.mapleader = " "
@@ -21,25 +19,35 @@ vim.g.maplocalleader = ";"
 
 require("lazy").setup({
   spec = {
+    { "LazyVim/LazyVim", import = "lazyvim.plugins" },
+    { import = "lazyvim.plugins.extras.editor.mini-files" },
+    { import = "lazyvim.plugins.extras.editor.mini-diff" },
+    { import = "lazyvim.plugins.extras.editor.mini-move" },
+    { import = "lazyvim.plugins.extras.util.mini-hipatterns" },
+    { import = "lazyvim.plugins.extras.lang.typescript" },
+    { import = "lazyvim.plugins.extras.lang.sql" },
+    { import = "lazyvim.plugins.extras.formatting.prettier" },
+    { import = "lazyvim.plugins.extras.vscode" },
     { import = "plugins" },
   },
+  defaults = {
+    lazy = false,
+    version = false,
+  },
+  install = { colorscheme = { "vscode", "tokyonight", "habamax" } },
+  checker = { enabled = false },
+  change_detection = { enabled = false },
   performance = {
     rtp = {
       disabled_plugins = {
         "gzip",
-        "man",          -- irrelevant on Windows
         "matchit",
-        "netrw",
-        "netrwPlugin",  -- you use oil.nvim
+        "netrwPlugin",
         "tarPlugin",
+        "tohtml",
         "tutor",
         "zipPlugin",
-        "spellfile",
-        "editorconfig", -- only if you don't use .editorconfig files
-        "rplugin",      -- only if you have no remote (Python/Ruby) plugins
       },
     },
   },
-  checker = { enabled = false },
-  change_detection = { enabled = false },
 })

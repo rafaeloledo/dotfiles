@@ -3,7 +3,7 @@ local tablet_active = hl.get_monitor("TABLET") ~= nil
 if tablet_active then
     hl.monitor({
         output   = "TABLET",
-        mode     = "3200x2136@120",
+        mode     = "3200x2136@60",
         position = "0x0",
         scale    = 1.6,
         mirror   = "",
@@ -16,11 +16,12 @@ if tablet_active then
 else
     hl.monitor({
         output   = "DP-1",
-        mode     = "3840x2160@60",
+        mode     = "2560x1440@240",
         position = "0x0",
-        scale    = 1.5,
+        scale    = 1,
         mirror   = "",
         disabled = false,
+        bitdepth = 10
     })
 end
 
@@ -46,10 +47,10 @@ hl.device({
 
 local terminal    = "ghostty"
 local fileManager = "nautilus"
-local menu        = "rofi -show run"
+local menu        = "~/.cargo/bin/katana"
 
 hl.on("hyprland.start", function()
-    hl.exec_cmd("killall ddc-slider 2>/dev/null; killall waybar 2>/dev/null; waybar")
+    hl.exec_cmd("killall ddc-slider 2>/dev/null; killall yorhabar 2>/dev/null; ~/.cargo/bin/yorhabar")
     hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP && systemctl --user restart apollo.service")
     hl.exec_cmd("hypridle")
     hl.exec_cmd("systemctl --user restart xdg-desktop-portal-hyprland xdg-desktop-portal")
@@ -61,7 +62,7 @@ hl.env("HYPRCURSOR_SIZE", "24")
 hl.config({
     general = {
         gaps_in     = 1,
-        gaps_out    = 1,
+        gaps_out    = 9,
         border_size = 1,
         col = {
             active_border   = { colors = { "rgba(33ccffee)", "rgba(00ff99ee)" }, angle = 45 },
@@ -70,6 +71,9 @@ hl.config({
         resize_on_border = false,
         allow_tearing    = false,
         layout           = "dwindle",
+    },
+    render = {
+      cm_auto_hdr = 0
     },
 
     decoration = {
@@ -153,9 +157,9 @@ hl.bind("ALT + M", hl.dsp.exit())
 hl.bind("ALT + E", hl.dsp.exec_cmd(fileManager))
 hl.bind("SUPER + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind("ALT + R", hl.dsp.exec_cmd(menu))
+hl.bind("SUPER + R", hl.dsp.exec_cmd(menu))
 hl.bind("SUPER + P", hl.dsp.window.pseudo())
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprctl reload"))
-hl.bind("SUPER + A",            hl.dsp.exec_cmd("ani-cli --rofi --vlc"))
 hl.bind("ALT + SHIFT + A",    hl.dsp.exec_cmd("pavucontrol"))
 hl.bind("ALT + B",            hl.dsp.exec_cmd("brave"))
 -- hl.bind("SUPER + B",            hl.dsp.exec_cmd("google-chrome-stable"))
@@ -163,7 +167,7 @@ hl.bind("ALT + O", hl.dsp.exec_cmd("~/.local/scripts/extract_text"), { release =
 hl.bind("SUPER + N",            hl.dsp.exec_cmd("flatpak run md.obsidian.Obsidian"))
 hl.bind("SUPER + SHIFT + S",    hl.dsp.exec_cmd('mkdir -p ~/Screenshots && geom=$(slurp) && [ -n "$geom" ] && grim -g "$geom" - | tee ~/Screenshots/screenshot-$(date +%Y%m%d-%H%M%S).png | wl-copy'))
 hl.bind("SUPER + T",            hl.dsp.exec_cmd("pamixer --default-source -t"))
-hl.bind("SUPER + W",            hl.dsp.exec_cmd("killall -SIGUSR1 waybar || waybar"))
+hl.bind("SUPER + W",            hl.dsp.exec_cmd("pkill -SIGUSR1 -x yorhabar || ~/.cargo/bin/yorhabar"))
 hl.bind("SUPER + tab",           hl.dsp.focus({ workspace = "previous" }))
 hl.bind("ALT + bracketright", hl.dsp.exec_cmd("~/.local/scripts/nextworkspace"))
 hl.bind("ALT + bracketleft",  hl.dsp.exec_cmd("~/.local/scripts/previousworkspace"))
@@ -174,6 +178,7 @@ hl.bind("SUPER + right",        hl.dsp.exec_cmd("~/.local/scripts/nextworkspace"
 hl.bind("SUPER + up",           hl.dsp.exec_cmd("~/.local/scripts/previousworkspace"))
 hl.bind("SUPER + down",         hl.dsp.exec_cmd("~/.local/scripts/nextworkspace"))
 hl.bind("SUPER + F",            hl.dsp.window.fullscreen())
+hl.bind("ALT + F",              hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" }))
 hl.bind("SUPER + D",            hl.dsp.window.float({ action = "toggle" }))
 hl.bind("SUPER + H", hl.dsp.focus({ direction = "left" }))
 hl.bind("SUPER + J", hl.dsp.focus({ direction = "down" }))
@@ -181,6 +186,7 @@ hl.bind("SUPER + K", hl.dsp.focus({ direction = "up" }))
 hl.bind("SUPER + L", hl.dsp.focus({ direction = "right" }))
 -- hl.bind("ALT + ALT + L", hl.dsp.exec_cmd("~/.local/scripts/lock-screen"))
 hl.bind("SUPER + SHIFT + P",                      hl.dsp.exec_cmd("grim - | wl-copy"))
+hl.bind("Print",                                  hl.dsp.exec_cmd("grim - | wl-copy"))
 
 
 for i = 1, 10 do
@@ -233,6 +239,13 @@ hl.window_rule({
     match = { class = "hyprland-run" },
     move  = "20 monitor_h-120",
     float = true,
+})
+
+hl.window_rule({
+    name   = "xmrig-blade-manager",
+    match  = { class = "xmrig-blade-ui" },
+    float  = true,
+    center = true,
 })
 
 hl.bind("CTRL + ALT + S",     hl.dsp.pass({ window = "class:com\\.obsproject\\.Studio" }))

@@ -12,6 +12,7 @@ function fish_user_key_bindings
 
     bind \b backward-kill-line
     bind ctrl-alt-d kill-whole-line
+    bind ctrl-alt-c fish_clipboard_copy
     bind \e\[3\;5~ kill-word
 
     # bind --erase --key ctrl-_

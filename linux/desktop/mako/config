@@ -26,11 +26,12 @@ sort=-time
 text-alignment=left
 default-timeout=6000
 ignore-timeout=0
-format=<span size='small' foreground='#c8a86a' weight='semibold'>%a</span>\n<b><span foreground='#dcdce8'>%s</span></b>\n<span foreground='#7a7a8e'>%b</span>
+format=<span size='xx-small' foreground='#c8a86a'>%a</span>\n<b><span size='small' foreground='#dcdce8'>%s</span></b>\n<span foreground='#7a7a8e'>%b</span>
 
-on-button-left=dismiss
-on-button-middle=invoke-default-action
-on-button-right=dismiss-all
+on-button-left=invoke-default-action
+on-button-middle=dismiss-all
+on-button-right=dismiss
+on-touch=invoke-default-action
 
 [urgency=low]
 background-color=#0b0b0e
@@ -69,3 +70,8 @@ default-timeout=2000
 [summary~="^Set wallaper"]
 border-color=#c8a86a
 format=<span foreground='#c8a86a' weight='bold'>◈</span> <span size='small' foreground='#7a7a8e'>VISUAL</span>\n<span size='small' foreground='#7a7a8e'>%s</span>
+
+[app-name=KATANA]
+border-color=#c04848
+format=<span foreground='#c04848' weight='bold'>◈</span> <span size='small' foreground='#c8a86a' weight='semibold'>KATANA</span> <span size='small' foreground='#7a7a8e'>// ERROR</span>\n<b><span size='small' foreground='#dcdce8'>%s</span></b>\n<span size='small' foreground='#7a7a8e'>%b</span>
+default-timeout=6000

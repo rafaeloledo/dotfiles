@@ -1,74 +1,36 @@
-vim.opt.number = true
-vim.opt.relativenumber = false
-vim.opt.mouse = "a"
-vim.opt.cursorline = true
-vim.opt.scrolloff = 10
+-- Options are automatically loaded before lazy.nvim startup
+-- Default options: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/options.lua
+
+vim.g.maplocalleader = ";"
+vim.g.autoformat = false -- format manually via <leader>cf (toggle with <leader>uf)
+
+local opt = vim.opt
+opt.relativenumber = false
+opt.scrolloff = 10
+opt.list = false
+opt.breakindent = true
+opt.laststatus = 2
+opt.swapfile = false
+opt.backup = false
+opt.writebackup = false
+opt.fileformat = "unix"
+opt.fileformats = { "unix", "dos", "mac" }
+
+-- Defer clipboard setup so Windows clipboard provider probing doesn't block startup
 vim.schedule(function()
-  vim.opt.clipboard = "unnamed,unnamedplus"
+  opt.clipboard = "unnamed,unnamedplus"
 end)
-vim.opt.undofile = true
 
-vim.opt.ignorecase = true
-vim.opt.smartcase = true
-
-vim.api.nvim_create_autocmd("FileType", {
-  pattern = "markdown",
-  callback = function()
-    vim.opt_local.conceallevel = 2
-  end
-})
-
-vim.o.shiftwidth = 2
-vim.o.tabstop = 2
-vim.o.expandtab = true
-
--- themes --
-
--- colorscheme is set by the vscode.nvim plugin spec (lua/plugins/theme.lua)
--- vim.cmd("TransparentEnable") -- override default transprency from vscode theme
--- vim.cmd("source " .. vim.fn.stdpath("config") .. "/lua/config/wez.vim")
-
--- Better UI
-vim.opt.termguicolors = true
-vim.opt.signcolumn = "yes"
-
--- Move to the new split window
-vim.opt.splitbelow = true
-vim.opt.splitright = true
-vim.opt.laststatus = 2
-vim.opt.list = false
-
--- Better searching
-vim.opt.hlsearch = true
-vim.opt.incsearch = true
-vim.opt.ignorecase = true
-
--- Better editing
-vim.opt.wrap = false
-vim.opt.breakindent = true
-vim.opt.linebreak = true
-
--- Performance
-vim.opt.updatetime = 250
-vim.opt.timeout = true
-vim.opt.timeoutlen = 300
-
--- File handling
-vim.opt.autoread = true
-vim.opt.swapfile = false
-vim.opt.backup = false
-vim.opt.writebackup = false
-vim.opt.undolevels = 10000
-
--- Completion
-vim.opt.completeopt = "menuone,noselect"
-
--- vim.opt.colorcolumn = "80"
-
--- vim.opt.guicursor = "a:block-blinkon0"
-
-vim.opt.wildmode = "list:longest"
-
-vim.opt.fileformat = "unix"
-vim.opt.fileencoding = "utf-8"
-vim.opt.fileformats = { "unix", "dos", "mac" }
+if vim.g.neovide then
+  opt.cursorline = false
+  vim.g.neovide_hide_mouse_when_typing = true
+  vim.g.neovide_opacity = 0.9
+  vim.g.neovide_normal_opacity = 0.8
+  vim.g.neovide_floating_blur_amount_x = 10
+  vim.g.neovide_floating_blur_amount_y = 10
+  vim.g.neovide_refresh_rate = 144
+  vim.g.neovide_cursor_animation_length = 0
+  vim.g.neovide_window_blurred = false
+  vim.g.neovide_scroll_animation_length = 0
+  vim.g.guifont = "Hack Nerd Font:14"
+end

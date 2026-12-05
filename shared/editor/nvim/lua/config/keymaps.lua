@@ -1,30 +1,27 @@
-local set = vim.keymap.set
+-- Keymaps are automatically loaded on the VeryLazy event
+-- Default keymaps: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/keymaps.lua
 
-set({ "n" }, "<C-a>", "ggVGy")
+local map = vim.keymap.set
 
-set({ "n", "v", "x" }, "+", "<C-x>")
-set({ "n", "v", "x" }, "-", "<C-a>")
+-- Yank entire file
+map("n", "<C-a>", "ggVGy", { desc = "Yank entire file" })
 
-set({ "n", "i" }, "<C-s>", "<cmd>w<CR><Esc>")
+-- Increment/decrement numbers (normal '-' opens Oil)
+map({ "n", "v", "x" }, "+", "<C-x>", { desc = "Decrement number" })
+map({ "v", "x" }, "-", "<C-a>", { desc = "Increment number" })
 
-set("n", "<Esc>", "<cmd>nohlsearch<CR>")
+-- Paste from system clipboard in insert mode
+map("i", "<C-v>", "<C-r>+", { desc = "Paste from clipboard" })
 
-set("i", "<C-v>", "<C-r>+")
+-- Keep cursor centered when scrolling and searching
+map("n", "<C-d>", "<C-d>zz", { desc = "Scroll down centered" })
+map("n", "<C-u>", "<C-u>zz", { desc = "Scroll up centered" })
+map("n", "n", "nzzzv", { desc = "Next search result centered" })
+map("n", "N", "Nzzzv", { desc = "Prev search result centered" })
 
-set("n", "<C-d>", "<C-d>zz")
-set("n", "<C-u>", "<C-u>zz")
-set("n", "n", "nzzzv")
-set("n", "N", "Nzzzv")
+-- Quickfix navigation
+map("n", "<M-j>", "<cmd>cnext<cr>", { desc = "Next quickfix item" })
+map("n", "<M-k>", "<cmd>cprevious<cr>", { desc = "Previous quickfix item" })
 
-set("n", "<M-j>", "<cmd>cnext<cr>")
-set("n", "<M-k>", "<cmd>cprevious<cr>")
-
-set("n", "<leader>u", "<cmd>UndotreeToggle<CR>")
-set("n", "-", "<cmd>Oil<CR>")
-
-set("n", "<S-l>", "<cmd>bn<CR>")
-set("n", "<S-h>", "<cmd>bp<CR>")
-set("n", "<leader>bd", "<cmd>bd<CR>")
-set("t", "<M-q>", "<C-\\><C-n>")
-
-set("n", "<C-p>", "<cmd>lua require('mini.files').open()<CR>")
+-- Exit terminal mode
+map("t", "<M-q>", "<C-\\><C-n>", { desc = "Exit terminal mode" })

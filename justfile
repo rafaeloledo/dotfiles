@@ -8,7 +8,7 @@ archlinux-link:
     set -eu
 
     for src in \
-        linux/desktop/{hypr,wofi,rofi,waybar,ags,mako,gtk-3.0} \
+        linux/desktop/{hypr,wofi,yorhabar,ags,mako,gtk-3.0} \
         linux/system/environment.d \
         shared/terminal/{ghostty,alacritty,tmux,wezterm,zellij,yazi,lazygit} \
         shared/editor/{nvim,sublime-text} \
@@ -16,6 +16,9 @@ archlinux-link:
     do
         ln -nfs "{{dots}}/$src" "{{cfg}}/$(basename "$src")"
     done
+
+    mkdir -p "{{cfg}}/herdr"
+    ln -nfs "{{dots}}/shared/terminal/herdr/config.toml" "{{cfg}}/herdr/config.toml"
 
     mkdir -p "{{home}}/.local"
     ln -nfs "{{dots}}/linux/system/scripts" "{{home}}/.local/scripts"
@@ -29,17 +32,22 @@ archlinux-link:
         ln -nfs "{{dots}}/linux/apps/firefox/chrome"  "$ff_profile/chrome"
     done
 
-# Build and install the Waybar DDC/CI brightness applet.
+# Build and install the DDC/CI brightness applet.
 ddc-slider-install:
-    cargo install --path "{{dots}}/linux/desktop/waybar/ddc-slider" --force
+    cargo install --path "{{dots}}/linux/desktop/ddc-slider" --force
     rm -f "{{home}}/.cargo/bin/ddc-slider-tui"
 
-# Caps Lock → Ctrl via keyd. Needs sudo.
-archlinux-keyd:
-    sudo mkdir -p /etc/keyd
-    sudo ln -nfs "{{dots}}/linux/system/keyd/default.conf" /etc/keyd/default.conf
-    sudo systemctl enable --now keyd
-    sudo keyd reload
+# Build and install the Katana command runner overlay.
+katana-install:
+    cargo install --path "{{dots}}/linux/desktop/katana" --force
+
+# Build and install the YoRHa Bar status bar.
+yorhabar-install:
+    cargo install --path "{{dots}}/linux/desktop/yorhabar" --force
+
+# Build and install the YoRHa GTK4 overlay & askpass for xmrig-blade.
+xmrig-blade-ui-install:
+    cargo install --path "{{dots}}/linux/desktop/xmrig-blade-ui" --force
 
 # Install Firefox enterprise policy (uBlock Origin auto-install). Needs sudo.
 archlinux-adblocker:

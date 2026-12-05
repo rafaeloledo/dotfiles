@@ -1,143 +1,26 @@
-#!/usr/bin/env bash
+#!/usr/bin/env python3
+# katana: terminal
+# katana: title=YORHA // ARCH-SETUP
+# katana: hold=on-error
+# katana: desc=YoRHa Arch Linux package, service & system auditor/installer
+# katana: preset audit
+# ==============================================================================
+#  YORHA // ARCH-SETUP — Declarative Arch Linux Installer & System Auditor
+#  Manifest: archlinux.toml (co-located in this directory)
+# ==============================================================================
 
-set -euo pipefail
+from __future__ import annotations
 
-arch_packages=(
-  android-file-transfer
-  android-studio
-  aws-cli
-  bat
-  brightnessctl
-  blender
-  brave-bin
-  discord
-  distrobox
-  docker
-  libnotify
-  eza
-  fastfetch
-  firefox
-  fish
-  flatpak
-  fzf
-  gimp
-  github-cli
-  gparted
-  graphviz
-  grim
-  hyprcursor
-  hypridle
-  hyprland
-  hyprlock
-  hyprpaper
-  hyprpicker
-  hyprshot
-  inkscape
-  jq
-  keyd
-  lazygit
-  less
-  libvirt
-  lutris
-  mako
-  mariadb
-  mission-center
-  mise
-  mtpfs
-  nautilus
-  ncdu
-  neovide
-  neovim
-  nix
-  nodejs-ngrok
-  noto-fonts
-  noto-fonts-cjk
-  noto-fonts-emoji
-  noto-fonts-extra
-  obs-studio
-  obs-backgroundremoval
-  pamixer
-  pandoc-cli
-  papirus-icon-theme
-  patch
-  pavucontrol
-  pkgconf
-  plantuml
-  playerctl
-  power-profiles-daemon
-  qemu-full
-  qmk
-  ripgrep
-  rofi-wayland
-  scrcpy
-  sublime-text-4
-  swaybg
-  syncthing
-  tesseract
-  tesseract-data-eng
-  tesseract-data-por
-  tesseract-data-jpn
-  tesseract-data-ind
-  viewnior
-  virt-manager
-  visual-studio-code-bin
-  vlc
-  vlc-plugins-all
-  vulkan-icd-loader
-  vulkan-tools
-  wezterm
-  wlogout
-  wl-clipboard
-  zip
-  zoxide
-  ghostty
-  hyprlauncher
-  openai-codex-bin
-  claude-code
-  wine
-  wireplumber
-  apollo-git
-  herdr-bin
-  ddcutil
-  gtk4-layer-shell
-  bluez
-  bluez-utils
-  pipewire-pulse
-  wireplumber
-  pipewire-alsa
-  alsa-utils
-  chntpw
-  ntfs-3g
-)
+import sys
+from pathlib import Path
 
-yay -S --needed --noconfirm "${arch_packages[@]}"
-# Installs tools declared in ~/.config/mise/config.toml
-mise install
+sys.dont_write_bytecode = True
 
-# Problematic/optional AUR packages. Install manually when needed.
-# yay -S --needed eden-git eh-vial-appimage
+BASE_DIR = Path(__file__).resolve().parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
-sudo mkdir -p /etc/keyd
-sudo ln -nfs "$HOME/dotfiles/linux/system/keyd/default.conf" /etc/keyd/default.conf
-sudo systemctl enable keyd --now
-sudo keyd reload || true
+from archsetup.cli import main  # noqa: E402
 
-sudo systemctl enable bluetooth --now
-
-sudo systemctl enable docker --now
-systemctl enable --user syncthing --now
-
-sudo timedatectl set-timezone America/Bahia
-sudo timedatectl set-local-rtc 1
-sudo chsh -s /usr/bin/fish rgnh55
-
-flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install -y flathub com.github.wwmm.easyeffects
-
-sudo nix-channel --add https://nixos.org/channels/nixpkgs-unstable
-sudo nix-channel --update
-
-systemctl enable --user apollo.service --now
-
-sudo modpobre i2c-dev # for monitor
-sudo usermod -aG i2c rgnh55
+if __name__ == "__main__":
+    raise SystemExit(main(default_manifest=BASE_DIR / "archlinux.toml"))

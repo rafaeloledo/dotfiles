@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 
 $dotfiles = Split-Path -Parent $PSScriptRoot
 $config   = "$env:USERPROFILE\.config"
@@ -15,6 +15,8 @@ ln "$dotfiles\windows\PowerShell\Microsoft.PowerShell_profile.ps1"  $PROFILE
 ln "$dotfiles\windows\terminal\psmux"                               "$config\psmux"
 ln "$dotfiles\shared\terminal\yazi"                                 "$env:APPDATA\yazi\config"
 ln "$dotfiles\shared\terminal\alacritty"                            "$env:APPDATA\alacritty"
+New-Item -ItemType Directory -Force -Path "$env:APPDATA\herdr" | Out-Null
+ln "$dotfiles\shared\terminal\herdr\config.toml"                    "$env:APPDATA\herdr\config.toml"
 
 # Windows Terminal — settings.json under the Store package's LocalState.
 # Match any WT variant (Microsoft.WindowsTerminal_*, Microsoft.WindowsTerminalPreview_*, …).

@@ -48,7 +48,6 @@ alias db "distrobox"
 
 alias cd z
 
-set -gx PATH bin $PATH 2>/dev/null
 set -gx PATH ~/bin $PATH 2>/dev/null
 set -gx PATH ~/.local/bin $PATH 2>/dev/null
 set -gx PATH /usr/local/bin $PATH 2>/dev/null
