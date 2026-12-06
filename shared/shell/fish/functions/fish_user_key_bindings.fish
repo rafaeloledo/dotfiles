@@ -25,5 +25,10 @@ function fish_user_key_bindings
     bind --erase \home
     bind --erase \end
 
+    bind alt-left ""
+    bind alt-right ""
+    bind alt-up ""
+    bind alt-down ""
+
     bind \e\[27\;5\;27~ ""
 end

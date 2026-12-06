@@ -13,6 +13,10 @@ if tablet_active then
         output   = "DP-1",
         disabled = true,
     })
+    hl.monitor({
+        output   = "HDMI-A-2",
+        disabled = true,
+    })
 else
     hl.monitor({
         output   = "DP-1",
@@ -22,6 +26,14 @@ else
         mirror   = "",
         disabled = false,
         bitdepth = 10
+    })
+    hl.monitor({
+        output   = "HDMI-A-1",
+        mode     = "3840x2160@60",
+        position = "2560x0",
+        scale    = 1.5,
+        mirror   = "",
+        disabled = false,
     })
 end
 
