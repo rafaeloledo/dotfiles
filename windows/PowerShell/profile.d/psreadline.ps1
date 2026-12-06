@@ -12,4 +12,3 @@ Set-PSReadLineKeyHandler -Chord "Ctrl+z" -Function Undo
 Set-PSReadLineKeyHandler -Chord "Ctrl+o" -ScriptBlock { MyFzf } > $null
 Set-PSReadLineKeyHandler -Chord "Ctrl+r" -ScriptBlock { MyRg  } > $null
 Set-PSReadLineKeyHandler -Chord "Ctrl+t" -ScriptBlock { Invoke-FzfFile } > $null
-Set-PSReadLineKeyHandler -Chord "Ctrl+u" -ScriptBlock { scoop update * }

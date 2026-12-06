@@ -1,5 +1,5 @@
 use crate::backend::escape_pango;
-use crate::theme::{self, ASKPASS_WIDTH_PX, CYAN, FG1, GOLD};
+use crate::theme::{self, ASKPASS_WIDTH_PX, CYAN, FG0, FG1, GOLD};
 use anyhow::{Context, Result};
 use gtk4::gdk::Key;
 use gtk4::glib::MainLoop;
@@ -16,10 +16,7 @@ use std::rc::Rc;
 /// Run the compact YoRHa graphical sudo askpass overlay (`SUDO_ASKPASS`).
 /// Prints the password to stdout and returns Ok(true) on submit, or Ok(false) on cancel.
 pub fn run(prompt: Option<String>) -> Result<bool> {
-    gtk4::init().context("initialize GTK4 for askpass")?;
-    if !gtk4_layer_shell::is_supported() {
-        anyhow::bail!("gtk4-layer-shell is not supported on this Wayland compositor");
-    }
+    yorha_ui::gtk::init_layer_shell()?;
 
     let window = Window::builder()
         .title("YORHA // AUTH")
@@ -50,7 +47,7 @@ pub fn run(prompt: Option<String>) -> Result<bool> {
         .hexpand(true)
         .label(format!(
             "<span foreground=\"{GOLD}\" weight=\"bold\">◈</span>  \
-             <span foreground=\"#dcdce8\" weight=\"bold\">YORHA</span> \
+             <span foreground=\"{FG0}\" weight=\"bold\">YORHA</span> \
              <span foreground=\"{FG1}\">// PRIVILEGE ELEVATION</span>"
         ))
         .build();
@@ -85,7 +82,7 @@ pub fn run(prompt: Option<String>) -> Result<bool> {
         .xalign(0.0)
         .wrap(true)
         .label(format!(
-            "<span foreground=\"#dcdce8\">{}</span>",
+            "<span foreground=\"{FG0}\">{}</span>",
             escape_pango(prompt_text)
         ))
         .build();
@@ -198,13 +195,6 @@ pub fn run(prompt: Option<String>) -> Result<bool> {
     }
 }
 
-fn apply_css(window: &Window) {
-    let provider = gtk4::CssProvider::new();
-    provider.load_from_data(&theme::css());
-    let display = gtk4::prelude::WidgetExt::display(window);
-    gtk4::style_context_add_provider_for_display(
-        &display,
-        &provider,
-        gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+fn apply_css(_window: &Window) {
+    yorha_ui::gtk::apply_css(&theme::css());
 }

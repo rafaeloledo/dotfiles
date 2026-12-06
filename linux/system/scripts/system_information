@@ -1,7 +1,0 @@
-#vim: ft=sh
-
-info=$(i3-msg -t get_workspaces | jq '.[] | select(.focused).num')
-
-notify-send "$(date -R)"
-notify-send "current workspace: $info"
-notify-send "current volume: $(pamixer --get-volume)"

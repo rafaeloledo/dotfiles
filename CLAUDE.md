@@ -4,9 +4,10 @@ Cross-platform dotfiles for Linux (Arch + Hyprland) and Windows.
 
 ## Layout
 
-- `shared/` — configs used on both Linux and Windows (nvim, fish, tmux, yazi, lazygit, alacritty, etc.).
-- `linux/` — Linux-only: Hyprland, katana, wofi, mako, GTK, system scripts, Firefox.
-- `windows/` — Windows-only: PowerShell profile, komorebi, autohotkey, Windows Terminal, setup script.
+- `shared/` — configs used on both Linux and Windows (nvim, fish, atuin, tmux, yazi, lazygit, herdr, firefox, sublime-text).
+- `linux/` — Linux-only: Hyprland, Rust desktop workspace (`ddc-slider`, `katana`, `yorhabar`, `xmrig-blade-ui`, `yorha-ui`), mako, GTK, system scripts & Arch provisioning (`fhs/`).
+- `windows/` — Windows-only: Alacritty, PowerShell profile, psmux, komorebi, autohotkey, Windows Terminal, setup scripts.
+- `nix/` — Separate NixOS / Home Manager flake configuration.
 
 ## Symlinking
 
@@ -15,8 +16,8 @@ Cross-platform dotfiles for Linux (Arch + Hyprland) and Windows.
 
 ## Terminals
 
-- **Linux:** Ghostty primary; Alacritty / WezTerm / Zellij configs also present.
-- **Windows:** **Alacritty** is the terminal. The `shared/terminal/wezterm/` config is legacy on Windows — do not propose wezterm-based workflows (external windows, font-zoom wrappers, etc.) for Windows tasks. Prefer running TUIs inline in the current terminal.
+- **Linux:** Ghostty primary.
+- **Windows:** **Alacritty** is the terminal. Prefer running TUIs inline in the current terminal.
 
 ## Yazi (Windows notes)
 

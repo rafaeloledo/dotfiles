@@ -7,8 +7,8 @@ local map = vim.keymap.set
 map("n", "<C-a>", "ggVGy", { desc = "Yank entire file" })
 
 -- Increment/decrement numbers (normal '-' opens Oil)
-map({ "n", "v", "x" }, "+", "<C-x>", { desc = "Decrement number" })
-map({ "v", "x" }, "-", "<C-a>", { desc = "Increment number" })
+map({ "n", "x" }, "+", "<C-x>", { desc = "Decrement number" })
+map("x", "-", "<C-a>", { desc = "Increment number" })
 
 -- Paste from system clipboard in insert mode
 map("i", "<C-v>", "<C-r>+", { desc = "Paste from clipboard" })

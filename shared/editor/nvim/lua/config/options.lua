@@ -1,7 +1,6 @@
 -- Options are automatically loaded before lazy.nvim startup
 -- Default options: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/options.lua
 
-vim.g.maplocalleader = ";"
 vim.g.autoformat = false -- format manually via <leader>cf (toggle with <leader>uf)
 
 local opt = vim.opt
@@ -32,5 +31,5 @@ if vim.g.neovide then
   vim.g.neovide_cursor_animation_length = 0
   vim.g.neovide_window_blurred = false
   vim.g.neovide_scroll_animation_length = 0
-  vim.g.guifont = "Hack Nerd Font:14"
+  opt.guifont = "Hack Nerd Font:h14"
 end

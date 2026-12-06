@@ -80,9 +80,17 @@ pub fn request(cmd: &str) -> Result<String> {
     Ok(response)
 }
 
-/// Dispatch a Hyprland command directly over IPC (e.g. switch workspace).
+/// Dispatch a Hyprland IPC command on a background thread so UI handlers never block.
+pub fn dispatch_async(cmd: impl Into<String>) {
+    let cmd = cmd.into();
+    thread::spawn(move || {
+        let _ = request(&cmd);
+    });
+}
+
+/// Dispatch a Hyprland workspace switch asynchronously over IPC.
 pub fn dispatch_workspace(id: i32) {
-    let _ = request(&format!("dispatch workspace {id}"));
+    dispatch_async(format!("dispatch workspace {id}"));
 }
 
 pub fn query_snapshot(urgent_ids: &HashSet<i32>) -> Result<HyprSnapshot> {
@@ -183,6 +191,9 @@ pub fn spawn_listener(tx: Sender<HyprEvent>) {
                             bar::notify_main_loop();
                         }
                         "urgent" => {
+                            if let Some(ws_id) = workspace_id_for_address(data.trim()) {
+                                urgent_ids.insert(ws_id);
+                            }
                             if let Ok(snap) = query_snapshot(&urgent_ids) {
                                 let _ = tx.send(HyprEvent::Snapshot(snap));
                                 bar::notify_main_loop();
@@ -225,11 +236,33 @@ pub fn format_window(class: &str, title: &str, fmt: &str, empty: &str, max_len: 
     truncate_chars(trimmed, max_len)
 }
 
+fn workspace_id_for_address(addr: &str) -> Option<i32> {
+    if addr.is_empty() {
+        return None;
+    }
+    let normalized = addr.trim_start_matches("0x");
+    let raw = request("j/clients").ok()?;
+    let clients: Vec<serde_json::Value> = serde_json::from_str(&raw).ok()?;
+    for client in clients {
+        let client_addr = client
+            .get("address")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim_start_matches("0x");
+        if client_addr.eq_ignore_ascii_case(normalized) {
+            return client
+                .get("workspace")
+                .and_then(|w| w.get("id"))
+                .and_then(|id| id.as_i64())
+                .map(|id| id as i32);
+        }
+    }
+    None
+}
+
 fn truncate_chars(s: &str, max_len: usize) -> String {
-    if max_len == 0 || s.chars().count() <= max_len {
+    if max_len == 0 {
         return s.to_string();
     }
-    let mut out: String = s.chars().take(max_len.saturating_sub(1)).collect();
-    out.push('…');
-    out
+    yorha_ui::text::truncate_chars(s, max_len)
 }

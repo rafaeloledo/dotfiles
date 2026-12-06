@@ -59,7 +59,6 @@ aur = [
 description = "GPU-accelerated terminal emulators"
 repo = [
   "ghostty",
-  "wezterm",
 ]
 aur = []
 
@@ -310,7 +309,7 @@ run_mise_install = true
 nix_unstable_channel = false
 
 [[system.symlinks]]
-source = "~/dotfiles/linux/apps/firefox/policies.json"
+source = "~/dotfiles/shared/apps/firefox/policies.json"
 target = "/etc/firefox/policies/policies.json"
 sudo = true
 policy = "required"

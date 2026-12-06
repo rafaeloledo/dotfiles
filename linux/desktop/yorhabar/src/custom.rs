@@ -1,6 +1,5 @@
 use crate::config::expand_tilde;
 use serde::Deserialize;
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, Default)]
@@ -85,20 +84,9 @@ pub fn spawn_detached(cmd: &str) {
         return;
     }
     let mut child = Command::new("sh");
-    child
-        .args(["-c", &expanded])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-
-    unsafe {
-        child.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-
-    let _ = child.spawn();
+    yorha_ui::gtk::clear_cairo_renderer_env(&mut child);
+    child.args(["-c", &expanded]);
+    let _ = yorha_ui::process::spawn_detached(&mut child);
 }
 
 #[cfg(test)]

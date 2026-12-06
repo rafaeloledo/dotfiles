@@ -4,19 +4,22 @@ mod clock;
 mod config;
 mod custom;
 mod hypr;
+mod subpixel;
 mod sysinfo;
 mod tray;
 
 use anyhow::Result;
 use bar::SignalCmd;
 use std::env;
-use std::fs;
 use std::os::unix::io::RawFd;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
+use yorha_ui::gtk::ensure_cairo_renderer;
+use yorha_ui::process::SingleInstance;
 
 const PID_FILE: &str = "yorhabar.pid";
 const MAX_RT_SIGNALS: i32 = 15;
@@ -90,20 +93,17 @@ fn main() -> Result<()> {
     }
 
     // Replace any previous yorhabar instance cleanly on startup.
-    stop_existing();
-    write_pid();
+    let instance = SingleInstance::new(PID_FILE, "yorhabar");
+    instance.close_existing(Some(Duration::from_millis(80)));
+    instance.write_pid();
 
-    // Default to GTK4's Cairo 2D renderer for a flat status bar: avoids ~100 MB of
-    // Vulkan/GL driver mappings while keeping animations and text razor-sharp.
-    if env::var_os("GSK_RENDERER").is_none() {
-        env::set_var("GSK_RENDERER", "cairo");
-    }
+    ensure_cairo_renderer();
 
     let (sig_tx, sig_rx) = mpsc::channel::<SignalCmd>();
     install_signal_handlers(sig_tx);
 
     let res = bar::run(config_path, style_path, sig_rx);
-    remove_pid();
+    instance.remove_pid();
     res
 }
 
@@ -169,45 +169,19 @@ fn install_signal_handlers(tx: mpsc::Sender<SignalCmd>) {
     }
 }
 
-fn pid_file_path() -> PathBuf {
-    let base = env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(env::temp_dir);
-    base.join(PID_FILE)
-}
-
-fn write_pid() {
-    let _ = fs::write(pid_file_path(), std::process::id().to_string());
-}
-
-fn remove_pid() {
-    let _ = fs::remove_file(pid_file_path());
-}
-
-fn stop_existing() {
-    let path = pid_file_path();
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return;
-    };
-    let Ok(pid) = raw.trim().parse::<i32>() else {
-        return;
-    };
-    if pid == std::process::id() as i32 {
-        return;
-    }
-    let _ = Command::new("kill").arg(pid.to_string()).status();
-    thread::sleep(std::time::Duration::from_millis(80));
-}
-
 fn send_signal_to_running(sig_flag: &str) {
-    if let Ok(raw) = fs::read_to_string(pid_file_path()) {
-        if let Ok(pid) = raw.trim().parse::<i32>() {
-            let status = Command::new("kill")
-                .args([sig_flag, &pid.to_string()])
-                .status();
-            if status.map(|s| s.success()).unwrap_or(false) {
-                return;
-            }
+    let instance = SingleInstance::new(PID_FILE, "yorhabar");
+    let sig = match sig_flag {
+        "-USR1" => Some(libc::SIGUSR1),
+        "-USR2" => Some(libc::SIGUSR2),
+        other => other
+            .strip_prefix("-RTMIN+")
+            .and_then(|n| n.parse::<i32>().ok())
+            .map(|n| unsafe { __libc_current_sigrtmin() + n }),
+    };
+    if let Some(s) = sig {
+        if instance.send_signal(s) {
+            return;
         }
     }
     let _ = Command::new("pkill")

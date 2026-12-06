@@ -67,7 +67,7 @@ border-color=#4fc8c8
 format=<span foreground='#4fc8c8' weight='bold'>⌨</span> <span size='small' foreground='#c8a86a'>INPUT</span>\n<b><span foreground='#dcdce8'>%s</span></b>
 default-timeout=2000
 
-[summary~="^Set wallaper"]
+[summary~="^Set wallpaper"]
 border-color=#c8a86a
 format=<span foreground='#c8a86a' weight='bold'>◈</span> <span size='small' foreground='#7a7a8e'>VISUAL</span>\n<span size='small' foreground='#7a7a8e'>%s</span>
 

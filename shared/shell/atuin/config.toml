@@ -1,6 +1,4 @@
-# Atuin config for Nushell on Windows.
-# Integration is loaded from:
-# C:\Users\rafael\AppData\Roaming\nushell\atuin-init.nu
+# Atuin configuration (~/.config/atuin/config.toml)
 
 auto_sync = true
 sync_frequency = "10m"

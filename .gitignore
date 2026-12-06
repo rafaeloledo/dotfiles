@@ -1,7 +1,8 @@
 .termux
-win32/PowerShell/Scripts/InstalledScriptInfos
-yazi/plugins
-yazi/flavors
+windows/PowerShell/Scripts/InstalledScriptInfos
+shared/terminal/yazi/plugins
+shared/terminal/yazi/flavors
+shared/editor/sublime-text/Local/
 result
 *~
 nvim.log
@@ -10,3 +11,4 @@ nvim.log
 startup.log
 __pycache__/
 *.pyc
+target/

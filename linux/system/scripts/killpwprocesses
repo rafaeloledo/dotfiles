@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-pkill -9 cefsimple.exe
-pkill -9 CrGpuMain
-pkill -9 elementclient_6
+for proc in WMHelper.exe cefsimple.exe CrGpuMain elementclient_6; do
+    pkill -9 "$proc" 2>/dev/null || true
+done

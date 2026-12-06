@@ -1,5 +1,4 @@
 function fish_user_key_bindings
-    bind ctrl-q 'fg 2>&1 | tee ~/fg_output.log > /dev/null; commandline -f repaint'
     bind ctrl-x 'commandline -r fg; commandline -f execute'
     bind ctrl-f tmux_sessionizer
 
@@ -15,15 +14,13 @@ function fish_user_key_bindings
     bind ctrl-alt-c fish_clipboard_copy
     bind \e\[3\;5~ kill-word
 
-    # bind --erase --key ctrl-_
-
     bind --erase \;
     bind --erase \'
     bind --erase \]
     bind --erase \,
     bind --erase \`
-    bind --erase \home
-    bind --erase \end
+    bind --erase home
+    bind --erase end
 
     bind alt-left ""
     bind alt-right ""

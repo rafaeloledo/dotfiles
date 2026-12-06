@@ -1586,13 +1586,6 @@ fn render_core_map_pango(primaries: &[usize], siblings: &[i32], active_cpus: &[u
     out
 }
 
-fn apply_css(window: &Window) {
-    let provider = gtk4::CssProvider::new();
-    provider.load_from_data(&theme::css());
-    let display = gtk4::prelude::WidgetExt::display(window);
-    gtk4::style_context_add_provider_for_display(
-        &display,
-        &provider,
-        gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+fn apply_css(_window: &Window) {
+    yorha_ui::gtk::apply_css(&theme::css());
 }

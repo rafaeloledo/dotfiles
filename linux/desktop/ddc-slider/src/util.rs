@@ -1,10 +1,7 @@
-//! XDG runtime paths.
+//! XDG runtime paths (delegated to `yorha-ui`).
 
 use std::path::PathBuf;
 
 pub fn runtime_file(name: &str) -> PathBuf {
-    let dir = std::env::var("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/tmp"));
-    dir.join(name)
+    yorha_ui::paths::runtime_file(name)
 }

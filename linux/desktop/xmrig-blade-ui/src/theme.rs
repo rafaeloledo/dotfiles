@@ -1,17 +1,9 @@
-/// YoRHa / NieR:Automata palette aligned with katana, yorhabar, Mako, and ddc-slider.
-pub const BG0: &str = "#0b0b0e";
-pub const BG1: &str = "#13131a";
-pub const BG2: &str = "#1d1d26";
+/// YoRHa / NieR:Automata palette shared from `yorha-ui`.
+pub use yorha_ui::palette::{
+    AMBER, BG0, BG1, BG2, BG_SEL, CYAN, FG0, FG1, FG_DIM, FONT_FAMILY, GOLD, RED,
+};
 pub const BG_LOG: &str = "#08080b";
-pub const BG_SEL: &str = "#1c1914";
-pub const FG0: &str = "#dcdce8";
-pub const FG1: &str = "#7a7a8e";
-pub const FG_DIM: &str = "#52556b";
-pub const GOLD: &str = "#c8a86a";
-pub const CYAN: &str = "#4fc8c8";
-pub const AMBER: &str = "#c89040";
 pub const GREEN: &str = "#7ec699";
-pub const RED: &str = "#d65d5d";
 
 pub const WINDOW_WIDTH_PX: i32 = 780;
 pub const ASKPASS_WIDTH_PX: i32 = 480;
@@ -23,6 +15,7 @@ window.blade-window {{
     background-color: {BG0};
     border: 1px solid {GOLD};
     border-radius: 0px;
+    font-family: {FONT_FAMILY};
 }}
 
 .blade-root {{
@@ -36,16 +29,13 @@ window.blade-window {{
 }}
 
 .blade-mono {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
 }}
 
 .blade-hud-tag {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
 }}
 
 .blade-hw-badge {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     color: {FG1};
 }}
@@ -56,7 +46,6 @@ button.blade-close-btn {{
     border: 1px solid {BG2};
     border-radius: 0px;
     color: {FG1};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     font-weight: 700;
     padding: 1px 6px;
@@ -82,7 +71,6 @@ button.blade-close-btn:hover {{
 }}
 
 .blade-status-label {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     color: {FG0};
 }}
@@ -110,33 +98,28 @@ button.blade-close-btn:hover {{
 }}
 
 .blade-hero-hr {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 22px;
     font-weight: 700;
     color: {CYAN};
 }}
 
 .blade-hero-sub {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     color: {FG1};
 }}
 
 .blade-sparkline {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 12px;
     letter-spacing: 0.5px;
     color: {CYAN};
 }}
 
 .blade-telemetry-line {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     color: {FG1};
 }}
 
 .blade-threads-line {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     color: {FG0};
     background-color: {BG0};
@@ -150,7 +133,6 @@ button.blade-ctrl-btn {{
     border: 1px solid {CYAN};
     border-radius: 0px;
     color: {CYAN};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     font-weight: 700;
     padding: 3px 10px;
@@ -189,7 +171,6 @@ button.blade-stop-btn {{
     border: 1px solid {RED};
     border-radius: 0px;
     color: {RED};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     font-weight: 700;
     padding: 3px 10px;
@@ -209,7 +190,6 @@ button.blade-stop-btn:hover {{
 }}
 
 .blade-logs-text {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     color: {FG1};
 }}
@@ -221,7 +201,6 @@ button.blade-stop-btn:hover {{
 }}
 
 .blade-section-title {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     font-weight: 700;
     color: {GOLD};
@@ -234,7 +213,6 @@ button.blade-step-btn {{
     border: 1px solid {BG2};
     border-radius: 0px;
     color: {FG0};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 12px;
     font-weight: 700;
     padding: 3px 9px;
@@ -253,7 +231,6 @@ button.blade-pill {{
     border: 1px solid {BG2};
     border-radius: 0px;
     color: {FG1};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     font-weight: 600;
     padding: 3px 0px;
@@ -299,13 +276,11 @@ button.blade-pill-selected:hover {{
 }}
 
 .blade-core-map {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     color: {FG0};
 }}
 
 .blade-meta-line {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     color: {FG1};
 }}
@@ -336,14 +311,12 @@ button.blade-pill-selected:hover {{
 }}
 
 .blade-row-tag {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     font-weight: 700;
     margin-right: 10px;
 }}
 
 .blade-row-title {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 12px;
     color: {FG0};
 }}
@@ -353,7 +326,6 @@ button.blade-pill-selected:hover {{
 }}
 
 .blade-row-desc {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     color: {FG1};
     margin-left: 8px;
@@ -371,7 +343,6 @@ button.blade-opt-toggle {{
     border: 1px solid {BG2};
     border-radius: 0px;
     color: {FG1};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     padding: 2px 8px;
     min-height: 22px;
@@ -392,7 +363,6 @@ button.blade-opt-toggle-on {{
     background-color: #111917;
     border-top: 1px solid {GREEN};
     padding: 6px 14px;
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     color: {GREEN};
 }}
@@ -410,7 +380,6 @@ button.blade-opt-toggle-on {{
 }}
 
 .blade-footer-text {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     color: {FG1};
 }}
@@ -422,7 +391,6 @@ button.blade-opt-toggle-on {{
 }}
 
 .blade-askpass-prompt {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     color: {FG0};
 }}
@@ -446,7 +414,6 @@ passwordentry.blade-pw-entry > text {{
     box-shadow: none;
     color: {FG0};
     caret-color: {CYAN};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 13px;
     min-height: 24px;
 }}

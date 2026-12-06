@@ -24,16 +24,18 @@ pub struct Theme {
     pub critical: String,
 }
 
+use yorha_ui::palette::{BG1, BG2, CYAN, FG0, FG1, FONT_FAMILY, GOLD, RED};
+
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            bg: "#13131a".into(),
-            border: "#1d1d26".into(),
-            fg: "#dcdce8".into(),
-            dim: "#7a7a8e".into(),
-            accent: "#4fc8c8".into(),
-            gold: "#c8a86a".into(),
-            critical: "#c04848".into(),
+            bg: BG1.into(),
+            border: BG2.into(),
+            fg: FG0.into(),
+            dim: FG1.into(),
+            accent: CYAN.into(),
+            gold: GOLD.into(),
+            critical: RED.into(),
         }
     }
 }
@@ -66,7 +68,7 @@ window:hover {{
     background-color: {bg};
 }}
 label {{
-    font-family: "JetBrains Mono Nerd Font", "JetBrains Mono", monospace;
+    font-family: {FONT_FAMILY};
     font-size: 13px;
     background-color: transparent;
     padding: 0;

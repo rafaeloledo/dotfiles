@@ -5,7 +5,7 @@ use crate::fuzzy::{
 };
 use crate::history::{self, Candidate, HoldMode, ScriptMeta, SourceKind};
 use crate::theme::{self, AMBER, CYAN, FG1, FG_GHOST, GOLD, WINDOW_WIDTH_PX};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib::MainLoop;
 use gtk4::pango::EllipsizeMode;
@@ -40,10 +40,7 @@ struct AppState {
 }
 
 pub fn run(on_exit: impl Fn() + 'static) -> Result<()> {
-    gtk4::init().context("initialize GTK4")?;
-    if !gtk4_layer_shell::is_supported() {
-        anyhow::bail!("gtk4-layer-shell is not supported on this Wayland compositor");
-    }
+    yorha_ui::gtk::init_layer_shell()?;
 
     let catalog = history::load_all_candidates();
     let total_candidates = catalog.candidates.len();
@@ -78,8 +75,9 @@ pub fn run(on_exit: impl Fn() + 'static) -> Result<()> {
         .hexpand(true)
         .label(format!(
             "<span foreground=\"{GOLD}\" weight=\"bold\">◈</span>  \
-             <span foreground=\"#dcdce8\" weight=\"bold\">YORHA</span> \
-             <span foreground=\"{FG1}\">// KATANA</span>"
+             <span foreground=\"{fg0}\" weight=\"bold\">YORHA</span> \
+             <span foreground=\"{FG1}\">// KATANA</span>",
+            fg0 = theme::FG0
         ))
         .build();
     hud_tag.add_css_class("katana-hud-tag");
@@ -570,7 +568,9 @@ pub fn run(on_exit: impl Fn() + 'static) -> Result<()> {
                     execute_and_close(cmd, shift, ctrl);
                     return gtk4::glib::Propagation::Stop;
                 }
-                Key::Down | Key::KP_Down => {
+                Key::Down | Key::KP_Down | Key::n | Key::j
+                    if matches!(key, Key::Down | Key::KP_Down) || ctrl =>
+                {
                     {
                         let mut st = state.borrow_mut();
                         let len = st.matches.len();
@@ -586,39 +586,9 @@ pub fn run(on_exit: impl Fn() + 'static) -> Result<()> {
                     render_ghost();
                     return gtk4::glib::Propagation::Stop;
                 }
-                Key::n | Key::j if ctrl => {
-                    {
-                        let mut st = state.borrow_mut();
-                        let len = st.matches.len();
-                        if len > 0 {
-                            st.selected = match st.selected {
-                                None => Some(0),
-                                Some(i) if i + 1 < len => Some(i + 1),
-                                Some(_) => Some(0),
-                            };
-                        }
-                    }
-                    render_list();
-                    render_ghost();
-                    return gtk4::glib::Propagation::Stop;
-                }
-                Key::Up | Key::KP_Up => {
-                    {
-                        let mut st = state.borrow_mut();
-                        let len = st.matches.len();
-                        if len > 0 {
-                            st.selected = match st.selected {
-                                None => Some(len - 1),
-                                Some(0) => None,
-                                Some(i) => Some(i - 1),
-                            };
-                        }
-                    }
-                    render_list();
-                    render_ghost();
-                    return gtk4::glib::Propagation::Stop;
-                }
-                Key::p | Key::k if ctrl => {
+                Key::Up | Key::KP_Up | Key::p | Key::k
+                    if matches!(key, Key::Up | Key::KP_Up) || ctrl =>
+                {
                     {
                         let mut st = state.borrow_mut();
                         let len = st.matches.len();
@@ -654,29 +624,20 @@ pub fn run(on_exit: impl Fn() + 'static) -> Result<()> {
                     }
                     return gtk4::glib::Propagation::Stop;
                 }
-                Key::Right | Key::KP_Right => {
+                Key::Right | Key::KP_Right | Key::f
+                    if matches!(key, Key::Right | Key::KP_Right) || alt =>
+                {
                     let cur_text = entry.text().to_string();
                     let at_end = entry.position() as usize == cur_text.chars().count();
                     if at_end && !cur_text.is_empty() {
                         let ghost = state.borrow().current_ghost.clone();
                         if let Some(full) = ghost {
-                            let next = if ctrl {
+                            let word_step = ctrl || key == Key::f;
+                            let next = if word_step {
                                 accept_next_word(&cur_text, &full)
                             } else {
                                 full
                             };
-                            set_entry_text(&next);
-                            return gtk4::glib::Propagation::Stop;
-                        }
-                    }
-                }
-                Key::f if alt => {
-                    let cur_text = entry.text().to_string();
-                    let at_end = entry.position() as usize == cur_text.chars().count();
-                    if at_end && !cur_text.is_empty() {
-                        let ghost = state.borrow().current_ghost.clone();
-                        if let Some(full) = ghost {
-                            let next = accept_next_word(&cur_text, &full);
                             set_entry_text(&next);
                             return gtk4::glib::Propagation::Stop;
                         }
@@ -719,12 +680,6 @@ pub fn run(on_exit: impl Fn() + 'static) -> Result<()> {
     Ok(())
 }
 
-fn apply_css(window: &Window) {
-    let provider = gtk4::CssProvider::new();
-    provider.load_from_data(&theme::css());
-    gtk4::style_context_add_provider_for_display(
-        &gtk4::prelude::RootExt::display(window),
-        &provider,
-        gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+fn apply_css(_window: &Window) {
+    yorha_ui::gtk::apply_css(&theme::css());
 }

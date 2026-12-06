@@ -3,23 +3,26 @@ use crate::clock;
 use crate::config::{self, Config, CustomModuleConfig};
 use crate::custom::{self, CustomOutput};
 use crate::hypr::{self, ActiveWindowInfo, HyprEvent, HyprSnapshot};
+use crate::subpixel::{self, BarLabel, HoverKind, SubpixelTheme};
 use crate::sysinfo::{self, BatteryInfo, CpuReader, MemInfo, NetKind, NetReader, NetSnapshot};
 use crate::tray::TrayManager;
 use anyhow::{Context, Result};
+use gtk4::cairo;
 use gtk4::gdk;
 use gtk4::glib::{self, ControlFlow};
 use gtk4::prelude::*;
 use gtk4::{
     Align, Box as GtkBox, Button, CenterBox, CssProvider, EventControllerScroll,
-    EventControllerScrollFlags, GestureClick, Label, Orientation, Window,
+    EventControllerScrollFlags, GestureClick, Orientation, Window,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
@@ -50,7 +53,7 @@ pub enum SignalCmd {
 }
 
 struct CustomSlot {
-    label: Label,
+    label: BarLabel,
     applied_classes: RefCell<Vec<String>>,
     hide_if_empty: bool,
 }
@@ -59,14 +62,16 @@ struct BarWindow {
     window: Window,
     height: i32,
     exclusive: bool,
-    clock_labels: Vec<Label>,
-    window_labels: Vec<Label>,
+    use_subpixel: bool,
+    subpixel_order: cairo::SubpixelOrder,
+    clock_labels: Vec<BarLabel>,
+    window_labels: Vec<BarLabel>,
     ws_boxes: Vec<GtkBox>,
-    cpu_labels: Vec<Label>,
-    mem_labels: Vec<Label>,
-    net_labels: Vec<Label>,
-    audio_labels: Vec<Label>,
-    battery_labels: Vec<Label>,
+    cpu_labels: Vec<BarLabel>,
+    mem_labels: Vec<BarLabel>,
+    net_labels: Vec<BarLabel>,
+    audio_labels: Vec<BarLabel>,
+    battery_labels: Vec<BarLabel>,
     custom_slots: HashMap<String, Vec<CustomSlot>>,
 }
 
@@ -75,6 +80,7 @@ struct BarRuntime {
     style_path: PathBuf,
     config: Config,
     css_provider: CssProvider,
+    subpixel_theme: Rc<Cell<SubpixelTheme>>,
     tray: Rc<RefCell<TrayManager>>,
     windows: Vec<BarWindow>,
     hidden: bool,
@@ -87,12 +93,42 @@ struct BarRuntime {
     last_battery: Option<BatteryInfo>,
     last_custom: HashMap<String, CustomOutput>,
     custom_tx: Sender<(String, CustomOutput)>,
+    custom_in_flight: Arc<Mutex<HashSet<String>>>,
 }
 
 impl BarRuntime {
     fn reload_css(&self) {
         let css = config::load_css(&self.style_path);
+        self.subpixel_theme.set(SubpixelTheme::from_css(&css));
         self.css_provider.load_from_data(&css);
+        for bw in &self.windows {
+            for lbl in &bw.clock_labels {
+                lbl.refresh_style();
+            }
+            for lbl in &bw.window_labels {
+                lbl.refresh_style();
+            }
+            for lbl in &bw.cpu_labels {
+                lbl.refresh_style();
+            }
+            for lbl in &bw.mem_labels {
+                lbl.refresh_style();
+            }
+            for lbl in &bw.net_labels {
+                lbl.refresh_style();
+            }
+            for lbl in &bw.audio_labels {
+                lbl.refresh_style();
+            }
+            for lbl in &bw.battery_labels {
+                lbl.refresh_style();
+            }
+            for slots in bw.custom_slots.values() {
+                for slot in slots {
+                    slot.label.refresh_style();
+                }
+            }
+        }
     }
 
     fn rebuild_windows(&mut self) {
@@ -202,10 +238,15 @@ impl BarRuntime {
         right_box.add_css_class("bar-right");
         right_box.set_valign(Align::Fill);
 
+        let use_subpixel = subpixel::monitor_uses_subpixel(monitor.as_ref());
+        let subpixel_order = subpixel::subpixel_order_for_monitor(monitor.as_ref());
+
         let mut bw = BarWindow {
             window: window.clone(),
             height,
             exclusive,
+            use_subpixel,
+            subpixel_order,
             clock_labels: Vec::new(),
             window_labels: Vec::new(),
             ws_boxes: Vec::new(),
@@ -235,15 +276,38 @@ impl BarRuntime {
         bw
     }
 
+    fn make_button(&self, text: &str, bw: &BarWindow) -> Button {
+        if bw.use_subpixel {
+            let btn = Button::new();
+            let lbl = BarLabel::new(
+                Some(text),
+                true,
+                bw.subpixel_order,
+                self.subpixel_theme.clone(),
+                HoverKind::WorkspaceButton,
+                false,
+            );
+            lbl.set_valign(Align::Center);
+            btn.set_child(Some(lbl.widget()));
+            btn
+        } else {
+            Button::with_label(text)
+        }
+    }
+
     fn append_module(&self, spec: &str, target: &GtkBox, bw: &mut BarWindow) {
         if let Some(custom_name) = spec.strip_prefix("custom:") {
             if let Some(cfg) = self.config.custom.iter().find(|c| c.name == custom_name) {
-                let lbl = make_module_label(&format!("custom-{}", cfg.name));
+                let lbl = make_module_label(
+                    &format!("custom-{}", cfg.name),
+                    bw,
+                    self.subpixel_theme.clone(),
+                );
                 wire_custom_interactions(&lbl, cfg);
                 if cfg.hide_if_empty {
                     lbl.set_visible(false);
                 }
-                target.append(&lbl);
+                target.append(lbl.widget());
                 bw.custom_slots
                     .entry(cfg.name.clone())
                     .or_default()
@@ -258,28 +322,49 @@ impl BarRuntime {
 
         match spec {
             "clock" => {
-                let lbl = Label::new(None);
+                let lbl = BarLabel::new(
+                    None,
+                    bw.use_subpixel,
+                    bw.subpixel_order,
+                    self.subpixel_theme.clone(),
+                    HoverKind::Module,
+                    true,
+                );
                 lbl.add_css_class("mod-clock");
                 lbl.set_valign(Align::Center);
                 if let Some(cmd) = &self.config.clock.on_click {
                     lbl.add_css_class("clickable");
-                    attach_click(&lbl, Some(cmd.clone()), None, None);
+                    attach_click(lbl.widget(), Some(cmd.clone()), None, None);
                 }
-                target.append(&lbl);
+                target.append(lbl.widget());
                 bw.clock_labels.push(lbl);
             }
             "sep" => {
-                let lbl = Label::new(Some(&self.config.sep.text));
+                let lbl = BarLabel::new(
+                    Some(&self.config.sep.text),
+                    bw.use_subpixel,
+                    bw.subpixel_order,
+                    self.subpixel_theme.clone(),
+                    HoverKind::None,
+                    false,
+                );
                 lbl.add_css_class("mod-sep");
                 lbl.set_valign(Align::Center);
-                target.append(&lbl);
+                target.append(lbl.widget());
             }
             "window" => {
-                let lbl = Label::new(Some(&self.config.window.empty));
+                let lbl = BarLabel::new(
+                    Some(&self.config.window.empty),
+                    bw.use_subpixel,
+                    bw.subpixel_order,
+                    self.subpixel_theme.clone(),
+                    HoverKind::None,
+                    false,
+                );
                 lbl.add_css_class("mod-window");
                 lbl.set_valign(Align::Center);
                 lbl.set_single_line_mode(true);
-                target.append(&lbl);
+                target.append(lbl.widget());
                 bw.window_labels.push(lbl);
             }
             "workspaces" => {
@@ -287,7 +372,7 @@ impl BarRuntime {
                 wrap.set_valign(Align::Fill);
 
                 if self.config.workspaces.show_arrows {
-                    let prev_btn = Button::with_label(&self.config.workspaces.prev_icon);
+                    let prev_btn = self.make_button(&self.config.workspaces.prev_icon, bw);
                     prev_btn.add_css_class("ws-arrow");
                     prev_btn.set_has_frame(false);
                     prev_btn.set_tooltip_text(Some("Previous workspace"));
@@ -296,7 +381,7 @@ impl BarRuntime {
                         if let Some(cmd) = &prev_cmd {
                             custom::spawn_detached(cmd);
                         } else {
-                            let _ = hypr::request("dispatch workspace e-1");
+                            hypr::dispatch_async("dispatch workspace e-1");
                         }
                     });
                     wrap.append(&prev_btn);
@@ -308,7 +393,7 @@ impl BarRuntime {
                 wrap.append(&ws_box);
 
                 if self.config.workspaces.show_arrows {
-                    let next_btn = Button::with_label(&self.config.workspaces.next_icon);
+                    let next_btn = self.make_button(&self.config.workspaces.next_icon, bw);
                     next_btn.add_css_class("ws-arrow");
                     next_btn.set_has_frame(false);
                     next_btn.set_tooltip_text(Some("Next workspace"));
@@ -317,19 +402,19 @@ impl BarRuntime {
                         if let Some(cmd) = &next_cmd {
                             custom::spawn_detached(cmd);
                         } else {
-                            let _ = hypr::request("dispatch workspace e+1");
+                            hypr::dispatch_async("dispatch workspace e+1");
                         }
                     });
                     wrap.append(&next_btn);
                 }
 
-                // Scroll wheel cycles workspaces directly via Hyprland IPC
+                // Scroll wheel cycles workspaces asynchronously via Hyprland IPC
                 let scroll = EventControllerScroll::new(EventControllerScrollFlags::VERTICAL);
                 scroll.connect_scroll(|_, _, dy| {
                     if dy < 0.0 {
-                        let _ = hypr::request("dispatch workspace e-1");
+                        hypr::dispatch_async("dispatch workspace e-1");
                     } else if dy > 0.0 {
-                        let _ = hypr::request("dispatch workspace e+1");
+                        hypr::dispatch_async("dispatch workspace e+1");
                     }
                     glib::Propagation::Stop
                 });
@@ -339,38 +424,38 @@ impl BarRuntime {
                 bw.ws_boxes.push(ws_box);
             }
             "cpu" => {
-                let lbl = make_module_label("mod-cpu");
+                let lbl = make_module_label("mod-cpu", bw, self.subpixel_theme.clone());
                 if let Some(cmd) = &self.config.cpu.on_click {
                     lbl.add_css_class("clickable");
-                    attach_click(&lbl, Some(cmd.clone()), None, None);
+                    attach_click(lbl.widget(), Some(cmd.clone()), None, None);
                 }
-                target.append(&lbl);
+                target.append(lbl.widget());
                 bw.cpu_labels.push(lbl);
             }
             "memory" => {
-                let lbl = make_module_label("mod-memory");
+                let lbl = make_module_label("mod-memory", bw, self.subpixel_theme.clone());
                 if let Some(cmd) = &self.config.memory.on_click {
                     lbl.add_css_class("clickable");
-                    attach_click(&lbl, Some(cmd.clone()), None, None);
+                    attach_click(lbl.widget(), Some(cmd.clone()), None, None);
                 }
-                target.append(&lbl);
+                target.append(lbl.widget());
                 bw.mem_labels.push(lbl);
             }
             "network" => {
-                let lbl = make_module_label("mod-network");
+                let lbl = make_module_label("mod-network", bw, self.subpixel_theme.clone());
                 if let Some(cmd) = &self.config.network.on_click {
                     lbl.add_css_class("clickable");
-                    attach_click(&lbl, Some(cmd.clone()), None, None);
+                    attach_click(lbl.widget(), Some(cmd.clone()), None, None);
                 }
                 lbl.set_visible(false);
-                target.append(&lbl);
+                target.append(lbl.widget());
                 bw.net_labels.push(lbl);
             }
             "audio" => {
-                let lbl = make_module_label("mod-audio");
+                let lbl = make_module_label("mod-audio", bw, self.subpixel_theme.clone());
                 lbl.add_css_class("clickable");
                 attach_click(
-                    &lbl,
+                    lbl.widget(),
                     self.config.audio.on_click.clone(),
                     self.config.audio.on_right_click.clone(),
                     None,
@@ -386,13 +471,13 @@ impl BarRuntime {
                     glib::Propagation::Stop
                 });
                 lbl.add_controller(scroll);
-                target.append(&lbl);
+                target.append(lbl.widget());
                 bw.audio_labels.push(lbl);
             }
             "battery" => {
-                let lbl = make_module_label("mod-battery");
+                let lbl = make_module_label("mod-battery", bw, self.subpixel_theme.clone());
                 lbl.set_visible(false);
-                target.append(&lbl);
+                target.append(lbl.widget());
                 bw.battery_labels.push(lbl);
             }
             "tray" => {
@@ -443,6 +528,11 @@ impl BarRuntime {
     }
 
     fn paint_hypr(&self) {
+        self.paint_workspaces();
+        self.paint_active_window();
+    }
+
+    fn paint_workspaces(&self) {
         if let Some(snap) = &self.last_hypr {
             for bw in &self.windows {
                 for ws_box in &bw.ws_boxes {
@@ -450,7 +540,7 @@ impl BarRuntime {
                         ws_box.remove(&child);
                     }
                     for ws in &snap.workspaces {
-                        let btn = Button::with_label(&ws.name);
+                        let btn = self.make_button(&ws.name, bw);
                         btn.add_css_class("ws-btn");
                         btn.set_has_frame(false);
                         if ws.active {
@@ -468,7 +558,9 @@ impl BarRuntime {
                 }
             }
         }
+    }
 
+    fn paint_active_window(&self) {
         let win = self
             .last_window
             .as_ref()
@@ -696,10 +788,24 @@ impl BarRuntime {
 
     fn trigger_custom(&self, cfg: &CustomModuleConfig) {
         let name = cfg.name.clone();
+        {
+            let mut in_flight = self
+                .custom_in_flight
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if !in_flight.insert(name.clone()) {
+                return;
+            }
+        }
         let exec = cfg.exec.clone();
         let tx = self.custom_tx.clone();
+        let in_flight = self.custom_in_flight.clone();
         thread::spawn(move || {
             let out = custom::run_exec(&exec);
+            {
+                let mut guard = in_flight.lock().unwrap_or_else(|e| e.into_inner());
+                guard.remove(&name);
+            }
             let _ = tx.send((name, out));
             notify_main_loop();
         });
@@ -721,20 +827,14 @@ impl BarRuntime {
 }
 
 pub fn run(config_path: PathBuf, style_path: PathBuf, sig_rx: Receiver<SignalCmd>) -> Result<()> {
-    gtk4::init().context("initialize GTK4")?;
-    if !gtk4_layer_shell::is_supported() {
-        anyhow::bail!("gtk4-layer-shell is not supported on this Wayland compositor");
-    }
+    yorha_ui::gtk::init_layer_shell()?;
 
     let cfg = config::load_config(&config_path)?;
     let display = gdk::Display::default().context("no Wayland display")?;
+    let initial_css = config::load_css(&style_path);
+    let subpixel_theme = Rc::new(Cell::new(SubpixelTheme::from_css(&initial_css)));
     let css_provider = CssProvider::new();
-    css_provider.load_from_data(&config::load_css(&style_path));
-    gtk4::style_context_add_provider_for_display(
-        &display,
-        &css_provider,
-        gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+    yorha_ui::gtk::apply_css_with_provider(&css_provider, &initial_css);
 
     let tray = TrayManager::start();
     let (custom_tx, custom_rx) = mpsc::channel::<(String, CustomOutput)>();
@@ -744,6 +844,7 @@ pub fn run(config_path: PathBuf, style_path: PathBuf, sig_rx: Receiver<SignalCmd
         style_path,
         config: cfg,
         css_provider,
+        subpixel_theme,
         tray,
         windows: Vec::new(),
         hidden: false,
@@ -756,6 +857,7 @@ pub fn run(config_path: PathBuf, style_path: PathBuf, sig_rx: Receiver<SignalCmd
         last_battery: sysinfo::read_battery(),
         last_custom: HashMap::new(),
         custom_tx,
+        custom_in_flight: Arc::new(Mutex::new(HashSet::new())),
     }));
 
     runtime.borrow_mut().rebuild_windows();
@@ -794,10 +896,10 @@ pub fn run(config_path: PathBuf, style_path: PathBuf, sig_rx: Receiver<SignalCmd
                     }
                     HyprEvent::ActiveWindow(win) => {
                         rt.last_window = Some(win);
-                        rt.paint_hypr();
+                        rt.paint_active_window();
                     }
                     HyprEvent::MonitorsChanged => {
-                        rt.rebuild_windows();
+                        // GDK's display.monitors().connect_items_changed already rebuilds windows.
                     }
                 }
             }
@@ -886,23 +988,40 @@ pub fn run(config_path: PathBuf, style_path: PathBuf, sig_rx: Receiver<SignalCmd
         }
     });
 
-    // Network native /sys/class/net timer
-    let net_reader = Rc::new(RefCell::new(NetReader::default()));
-    {
-        let net = net_reader.borrow_mut().sample();
-        let mut rt = runtime.borrow_mut();
-        rt.last_net = Some(net);
-        rt.paint_network();
-    }
-    let net_interval = runtime.borrow().config.network.interval.max(1) as u32;
-    glib::timeout_add_seconds_local(net_interval, {
+    // Network native /sys/class/net + nmcli sampler (runs off GTK main thread)
+    let net_reader = Arc::new(Mutex::new(NetReader::default()));
+    let net_busy = Arc::new(AtomicBool::new(false));
+    let trigger_net = {
         let runtime = runtime.clone();
         let net_reader = net_reader.clone();
+        let net_busy = net_busy.clone();
+        Rc::new(move || {
+            if net_busy.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let reader = net_reader.clone();
+            let busy = net_busy.clone();
+            let rt_ref = runtime.clone();
+            yorha_ui::gtk::spawn_to_main(
+                move || {
+                    let snap = reader.lock().unwrap_or_else(|e| e.into_inner()).sample();
+                    busy.store(false, Ordering::Release);
+                    snap
+                },
+                move |net| {
+                    let mut rt = rt_ref.borrow_mut();
+                    rt.last_net = Some(net);
+                    rt.paint_network();
+                },
+            );
+        })
+    };
+    trigger_net();
+    let net_interval = runtime.borrow().config.network.interval.max(1) as u32;
+    glib::timeout_add_seconds_local(net_interval, {
+        let trigger_net = trigger_net.clone();
         move || {
-            let net = net_reader.borrow_mut().sample();
-            let mut rt = runtime.borrow_mut();
-            rt.last_net = Some(net);
-            rt.paint_network();
+            trigger_net();
             ControlFlow::Continue
         }
     });
@@ -950,8 +1069,19 @@ pub fn run(config_path: PathBuf, style_path: PathBuf, sig_rx: Receiver<SignalCmd
     Ok(())
 }
 
-fn make_module_label(class: &str) -> Label {
-    let lbl = Label::new(None);
+fn make_module_label(
+    class: &str,
+    bw: &BarWindow,
+    theme: Rc<Cell<SubpixelTheme>>,
+) -> BarLabel {
+    let lbl = BarLabel::new(
+        None,
+        bw.use_subpixel,
+        bw.subpixel_order,
+        theme,
+        HoverKind::Module,
+        false,
+    );
     lbl.add_css_class("module");
     lbl.add_css_class(class);
     lbl.set_valign(Align::Center);
@@ -983,11 +1113,11 @@ fn attach_click(
     widget.add_controller(gesture);
 }
 
-fn wire_custom_interactions(lbl: &Label, cfg: &CustomModuleConfig) {
+fn wire_custom_interactions(lbl: &BarLabel, cfg: &CustomModuleConfig) {
     if cfg.on_click.is_some() || cfg.on_right_click.is_some() || cfg.on_middle_click.is_some() {
         lbl.add_css_class("clickable");
         attach_click(
-            lbl,
+            lbl.widget(),
             cfg.on_click.clone(),
             cfg.on_right_click.clone(),
             cfg.on_middle_click.clone(),

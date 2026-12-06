@@ -3,10 +3,11 @@ use anyhow::{Context, Result};
 use std::env;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use yorha_ui::process::spawn_detached;
+use yorha_ui::text::truncate_chars;
 
 #[derive(Debug, Clone, Default)]
 pub struct TerminalOptions {
@@ -35,25 +36,9 @@ pub fn dispatch_background(cmd: &str) -> Result<()> {
     }
     let exe = env::current_exe().context("resolve katana binary path")?;
     let mut child = Command::new(exe);
-    if crate::gsk_defaulted_to_cairo() {
-        child.env_remove("GSK_RENDERER");
-    }
-    child
-        .arg("--exec-bg")
-        .arg(trimmed)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-
-    // Detach into a new session so closing Katana never sends SIGHUP to the command.
-    unsafe {
-        child.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-
-    child.spawn().context("spawn background katana runner")?;
+    yorha_ui::gtk::clear_cairo_renderer_env(&mut child);
+    child.arg("--exec-bg").arg(trimmed);
+    spawn_detached(&mut child).context("spawn background katana runner")?;
     Ok(())
 }
 
@@ -68,9 +53,7 @@ pub fn dispatch_terminal(cmd: &str, opts: &TerminalOptions) -> Result<()> {
 
     let wrapper = hold_wrapper(opts.hold);
     let mut child = Command::new("ghostty");
-    if crate::gsk_defaulted_to_cairo() {
-        child.env_remove("GSK_RENDERER");
-    }
+    yorha_ui::gtk::clear_cairo_renderer_env(&mut child);
     if let Some(title) = opts.title.as_deref() {
         if !title.is_empty() {
             child.arg(format!("--title={title}"));
@@ -78,23 +61,13 @@ pub fn dispatch_terminal(cmd: &str, opts: &TerminalOptions) -> Result<()> {
     }
     child
         .env("KATANA_TTY", "1")
-        .args(["-e", "fish", "-c", wrapper, "--", trimmed])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .args(["-e", "fish", "-c", wrapper, "--", trimmed]);
 
     if let Some(home) = history::home_dir() {
         child.current_dir(home);
     }
 
-    unsafe {
-        child.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-
-    child.spawn().context("spawn ghostty terminal")?;
+    spawn_detached(&mut child).context("spawn ghostty terminal")?;
     Ok(())
 }
 
@@ -203,16 +176,6 @@ fn notify_error(cmd: &str, code: i32, stderr: &str) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-}
-
-fn truncate_chars(s: &str, max_chars: usize) -> String {
-    let count = s.chars().count();
-    if count <= max_chars {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 #[cfg(test)]

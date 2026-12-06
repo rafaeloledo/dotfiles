@@ -6,7 +6,7 @@ use crate::ddc::{self, Brightness, Monitor};
 use crate::panel::{Panel, PanelInput, PANEL_HEIGHT_PX, PANEL_INNER_WIDTH, PANEL_WIDTH_PX};
 use crate::theme::Theme;
 use crate::util;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use gtk4::gdk::prelude::{DeviceExt, SeatExt};
 use gtk4::glib::{self, ControlFlow, MainLoop};
 use gtk4::prelude::*;
@@ -14,11 +14,12 @@ use gtk4::{Box as GtkBox, Label, Orientation, Window};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::fs;
-use std::process::Command;
 use std::rc::Rc;
-use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
+use yorha_ui::gtk::{
+    apply_css as install_css, ensure_cairo_renderer, init_layer_shell, spawn_to_main,
+};
+use yorha_ui::process::SingleInstance;
 
 const PID_FILE: &str = "ddc-slider.pid";
 const DISMISS_STAMP: &str = "ddc-slider.dismiss";
@@ -26,25 +27,18 @@ const DISMISS_GRACE_MS: u128 = 400;
 
 /// Open the popup, or close it when already running.
 pub fn run(display: u8) -> Result<()> {
-    if close_existing()? {
+    let instance = SingleInstance::new(PID_FILE, "ddc-slider");
+    if instance.close_existing(Some(Duration::from_millis(80))) {
         return Ok(());
     }
     if recently_dismissed() {
         return Ok(());
     }
 
-    // Default to GTK4's Cairo 2D renderer for a flat overlay: avoids ~90+ MB of
-    // Vulkan/Mesa/LLVM driver mappings when launched outside yorhabar.
-    if std::env::var_os("GSK_RENDERER").is_none() {
-        std::env::set_var("GSK_RENDERER", "cairo");
-    }
+    ensure_cairo_renderer();
+    init_layer_shell()?;
 
-    gtk4::init().context("initialize GTK")?;
-    if !gtk4_layer_shell::is_supported() {
-        anyhow::bail!("gtk-layer-shell is not supported on this compositor");
-    }
-
-    write_pid();
+    instance.write_pid();
 
     let (window, widgets) = build_window(display);
     let slider = slider::Slider::new(display);
@@ -52,8 +46,9 @@ pub fn run(display: u8) -> Result<()> {
 
     let loop_ = MainLoop::new(None, false);
     let loop_stop = loop_.clone();
+    let instance_cleanup = instance.clone();
     window.connect_destroy(move |_| {
-        remove_pid();
+        instance_cleanup.remove_pid();
         loop_stop.quit();
     });
 
@@ -75,7 +70,7 @@ pub fn run(display: u8) -> Result<()> {
     }
 
     loop_.run();
-    remove_pid();
+    instance.remove_pid();
     Ok(())
 }
 
@@ -186,14 +181,8 @@ fn row_label(class: &str) -> Label {
     label
 }
 
-fn apply_css(window: &Window, theme: &Theme) {
-    let provider = gtk4::CssProvider::new();
-    provider.load_from_data(&theme.popup_css());
-    gtk4::style_context_add_provider_for_display(
-        &gtk4::prelude::RootExt::display(window),
-        &provider,
-        gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+fn apply_css(_window: &Window, theme: &Theme) {
+    install_css(&theme.popup_css());
 }
 
 fn bind_escape(window: &Window) {
@@ -343,11 +332,11 @@ fn refresh_brightness(
     slider: Rc<slider::Slider>,
     display: u8,
 ) {
-    poll_background(
+    spawn_to_main(
         move || ddc::get_brightness(display).map_err(|e| e.to_string()),
         move |result| {
             if !window.is_visible() {
-                return ControlFlow::Break;
+                return;
             }
             match result {
                 Ok(brightness) if !slider.user_has_edited() => {
@@ -362,79 +351,18 @@ fn refresh_brightness(
                     }
                 }
             }
-            ControlFlow::Break
         },
     );
 }
 
 fn refresh_monitor_name(window: gtk4::Window, widgets: Rc<Widgets>, display: u8) {
-    poll_background(
+    spawn_to_main(
         move || ddc::monitor_label(display),
         move |name| {
             if window.is_visible() {
                 widgets.monitor.borrow_mut().model = name;
                 widgets.paint();
             }
-            ControlFlow::Break
         },
     );
-}
-
-fn poll_background<T, F, H>(work: F, mut on_result: H)
-where
-    T: Send + 'static,
-    F: FnOnce() -> T + Send + 'static,
-    H: FnMut(T) -> ControlFlow + 'static,
-{
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(work());
-    });
-
-    gtk4::glib::timeout_add_local(Duration::from_millis(40), move || match rx.try_recv() {
-        Ok(value) => on_result(value),
-        Err(mpsc::TryRecvError::Empty) => ControlFlow::Continue,
-        Err(mpsc::TryRecvError::Disconnected) => ControlFlow::Break,
-    });
-}
-
-fn close_existing() -> Result<bool> {
-    let path = util::runtime_file(PID_FILE);
-    if !path.exists() {
-        return Ok(false);
-    }
-
-    let pid = fs::read_to_string(&path)
-        .context("read popup pid file")?
-        .trim()
-        .parse::<i32>()
-        .context("parse popup pid")?;
-
-    if pid == std::process::id() as i32 {
-        return Ok(false);
-    }
-
-    let alive = Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-
-    let _ = fs::remove_file(&path);
-
-    if !alive {
-        return Ok(false);
-    }
-
-    let _ = Command::new("kill").arg(pid.to_string()).status();
-    thread::sleep(Duration::from_millis(80));
-    Ok(true)
-}
-
-fn write_pid() {
-    let _ = fs::write(util::runtime_file(PID_FILE), std::process::id().to_string());
-}
-
-fn remove_pid() {
-    let _ = fs::remove_file(util::runtime_file(PID_FILE));
 }

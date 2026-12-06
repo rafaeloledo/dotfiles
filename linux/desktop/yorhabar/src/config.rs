@@ -375,12 +375,14 @@ mod tests {
         let cfg: Config = toml::from_str(raw).expect("config.toml should parse");
         assert_eq!(cfg.bar.height, 34);
         assert_eq!(cfg.monitors.get("TABLET").and_then(|m| m.height), Some(46));
-        assert_eq!(cfg.custom.len(), 3);
-        assert_eq!(cfg.custom[0].name, "ngrok");
-        assert_eq!(cfg.custom[0].signal, Some(12));
-        assert_eq!(cfg.custom[1].name, "aur");
-        assert_eq!(cfg.custom[1].signal, Some(11));
-        assert_eq!(cfg.custom[2].name, "brightness");
-        assert_eq!(cfg.custom[2].signal, Some(10));
+        assert_eq!(cfg.custom.len(), 4);
+        assert_eq!(cfg.custom[0].name, "xmrig");
+        assert_eq!(cfg.custom[0].signal, Some(13));
+        assert_eq!(cfg.custom[1].name, "ngrok");
+        assert_eq!(cfg.custom[1].signal, Some(12));
+        assert_eq!(cfg.custom[2].name, "aur");
+        assert_eq!(cfg.custom[2].signal, Some(11));
+        assert_eq!(cfg.custom[3].name, "brightness");
+        assert_eq!(cfg.custom[3].signal, Some(10));
     }
 }

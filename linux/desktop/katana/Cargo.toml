@@ -1,17 +1,12 @@
 [package]
 name = "katana"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
 description = "Katana — fast YoRHa command runner overlay for Hyprland + Fish"
 
 [dependencies]
-anyhow = "1"
-gtk4 = "0.11"
-gtk4-layer-shell = "0.8"
-libc = "0.2"
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-strip = true
+anyhow.workspace = true
+gtk4.workspace = true
+gtk4-layer-shell.workspace = true
+libc.workspace = true
+yorha-ui.workspace = true

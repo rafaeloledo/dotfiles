@@ -98,11 +98,12 @@ pub fn rank_candidates(query: &str, candidates: &[Candidate], limit: usize) -> (
     }
 
     let case_sensitive = trimmed.chars().any(|c| c.is_uppercase());
-    let query_chars: Vec<char> = if case_sensitive {
-        trimmed.chars().collect()
+    let query_str = if case_sensitive {
+        trimmed.to_string()
     } else {
-        trimmed.to_lowercase().chars().collect()
+        trimmed.to_lowercase()
     };
+    let query_chars: Vec<char> = query_str.chars().collect();
 
     let mut matches: Vec<MatchResult> = Vec::new();
 
@@ -117,9 +118,9 @@ pub fn rank_candidates(query: &str, candidates: &[Candidate], limit: usize) -> (
             // Prefix & contiguous substring bonuses
             if cand.command.starts_with(trimmed) {
                 score += 220;
-            } else if !case_sensitive && cand.command_lower.starts_with(&trimmed.to_lowercase()) {
+            } else if !case_sensitive && cand.command_lower.starts_with(&query_str) {
                 score += 170;
-            } else if target_str.contains(&query_chars.iter().collect::<String>()) {
+            } else if target_str.contains(&query_str) {
                 score += 75;
             }
 
@@ -269,20 +270,7 @@ fn is_boundary(chars: &[char], idx: usize) -> bool {
     matches!(chars[idx - 1], ' ' | '\t' | '/' | '-' | '_' | '.' | ':' | '=')
 }
 
-pub fn escape_pango(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
+pub use yorha_ui::text::escape_pango;
 
 /// Format command text as Pango markup with matched characters highlighted in bold cyan.
 pub fn highlight_pango(text: &str, matched_chars: &[usize]) -> String {

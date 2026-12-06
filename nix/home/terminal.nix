@@ -73,11 +73,6 @@ in
     }
   '';
 
-  # Secondary terminal (mirrors `shared/terminal/wezterm`)
-  programs.wezterm.enable = true;
-  xdg.configFile."wezterm/wezterm.lua".source =
-    mkOutOfStoreSymlink "${dotfilesDir}/shared/terminal/wezterm/wezterm.lua";
-
   # Mirrors `shared/terminal/tmux/tmux.conf`
   programs.tmux = {
     enable = true;

@@ -14,25 +14,19 @@ function gf { git fetch @args }
 function gs { git stash @args }
 function grm { git rm @args }
 
-function pall () {
-	$dirs = Get-ChildItem -Path . | Where-Object { $_.PSIsContainer }
-	$back = Get-Location
-	foreach ($dir in $dirs) {
-		Set-Location $dir.FullName
-		Write-Output $dir.FullName
-		git pull origin
-	}
-	Set-Location $back.Path
+function Invoke-SubRepoGit {
+    param([scriptblock]$Action)
+    $origin = Get-Location
+    try {
+        Get-ChildItem -Directory | Where-Object { Test-Path (Join-Path $_.FullName '.git') } | ForEach-Object {
+            Set-Location $_.FullName
+            Write-Host $_.BaseName -ForegroundColor Green
+            & $Action
+        }
+    } finally {
+        Set-Location $origin
+    }
 }
 
-function st () {
-	$originalDir = Get-Location
-	$dirs = Get-ChildItem -Path . | Where-Object { $_.PSIsContainer }
-	foreach ($dir in $dirs) {
-		Set-Location $dir.FullName
-		Write-Host $dir.BaseName -ForegroundColor green
-		git status
-	}
-
-	Set-Location $originalDir
-}
+function pall { Invoke-SubRepoGit { git pull origin } }
+function st   { Invoke-SubRepoGit { git status } }

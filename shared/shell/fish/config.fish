@@ -1,18 +1,8 @@
 set fish_greeting ""
 
-set fish_user_automatic_suggestion_verbose 1
-
-set -g theme_color_scheme terminal-dark
 set -g fish_prompt_pwd_dir_length 1
-set -g theme_display_user yes
-set -g theme_hide_hostname no
-set -g theme_hostname always
-
 set -gx EDITOR nvim
 set -gx XDG_CONFIG_HOME $HOME/.config
-
-# set -gx ANDROID_HOME $HOME/Android/Sdk
-# set -gx JAVA_HOME /usr/lib/jvm/default 2>/dev/null
 
 alias l "eza -lga --icons"
 alias ll "eza -lga --icons"
@@ -20,7 +10,6 @@ alias lt "eza --tree"
 
 alias cls clear
 alias cat "bat -p"
-
 alias v "nvim"
 
 alias t tmux
@@ -28,7 +17,7 @@ alias ta "tmux a"
 alias td "tmux detach"
 
 alias g git
-alias gc "git checkout -b" # shorthand for checkout to branch creating at same time it if not exist
+alias gc "git checkout -b"
 alias gci "git commit"
 alias gst "git status"
 alias gps "git push"
@@ -41,23 +30,26 @@ alias gbr "git branch"
 alias gd "git diff"
 alias gaa "git add ."
 alias gf "git fetch"
-alias gs 'git stash'
+alias gs "git stash"
 alias grm "git rm"
 
 alias db "distrobox"
-
 alias cd z
 
-set -gx PATH ~/bin $PATH 2>/dev/null
-set -gx PATH ~/.local/bin $PATH 2>/dev/null
-set -gx PATH /usr/local/bin $PATH 2>/dev/null
-set -gx PATH ~/.config/emacs/bin $PATH 2>/dev/null
-set -gx PATH ~/.local/scripts $PATH 2>/dev/null
-set -gx PATH ~/.cargo/bin $PATH 2>/dev/null
-set -gx PATH ~/.nix-profile/bin $PATH 2>/dev/null
-set -gx PATH ~/.npm-global/bin $PATH 2>/dev/null
-set -x PATH ~/go/bin $PATH 2>/dev/null
+fish_add_path -g \
+    ~/bin \
+    ~/.local/bin \
+    /usr/local/bin \
+    ~/.config/emacs/bin \
+    ~/.local/scripts \
+    ~/.cargo/bin \
+    ~/.nix-profile/bin \
+    ~/.npm-global/bin \
+    ~/go/bin \
+    ~/.lmstudio/bin
 
-set -gx PATH $PATH /home/rgnh55/.lmstudio/bin
-
-zoxide init fish | source
+if status is-interactive
+    type -q fzf; and fzf --fish | source
+    type -q zoxide; and zoxide init fish | source
+    type -q atuin; and atuin init fish | source
+end

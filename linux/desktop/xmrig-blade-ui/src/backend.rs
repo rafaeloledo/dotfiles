@@ -2,7 +2,6 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -283,23 +282,13 @@ pub fn spawn_detached(args: &[String], opts: &LaunchOptions) -> Result<()> {
         cmd.arg("--theoretical");
     }
 
-    cmd.env("XMRIG_BLADE_ASKPASS", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    cmd.env("XMRIG_BLADE_ASKPASS", "1");
 
     if let Some(home) = home_dir() {
         cmd.current_dir(home);
     }
 
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-
-    cmd.spawn()
+    yorha_ui::process::spawn_detached(&mut cmd)
         .with_context(|| format!("spawn detached {} {:?}", script.display(), args))?;
     Ok(())
 }
@@ -375,20 +364,7 @@ pub fn render_sparkline(samples: &[f64], width: usize) -> String {
     out
 }
 
-pub fn escape_pango(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 8);
-    for ch in s.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
+pub use yorha_ui::text::escape_pango;
 
 #[cfg(test)]
 mod tests {

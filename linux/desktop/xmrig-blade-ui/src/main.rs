@@ -5,19 +5,15 @@ mod ui;
 
 use anyhow::Result;
 use std::env;
-use std::fs;
-use std::path::PathBuf;
-use std::process::{self, Command};
+use std::process;
 use ui::InitialMode;
+use yorha_ui::gtk::ensure_cairo_renderer;
+use yorha_ui::process::SingleInstance;
 
 const PID_FILE: &str = "xmrig-blade-ui.pid";
 
 fn main() -> Result<()> {
-    // Default to GTK4's Cairo 2D renderer for flat UI/overlays: avoids ~90+ MB of
-    // Vulkan/Mesa/LLVM driver mappings and GPU context startup latency.
-    if env::var_os("GSK_RENDERER").is_none() {
-        env::set_var("GSK_RENDERER", "cairo");
-    }
+    ensure_cairo_renderer();
 
     let mut args = env::args().skip(1);
     let mut initial_mode: Option<InitialMode> = None;
@@ -58,56 +54,17 @@ fn main() -> Result<()> {
         }
     }
 
+    let instance = SingleInstance::new(PID_FILE, "xmrig-blade-ui")
+        .with_exclude_args(&["--askpass"]);
+
     // Single-instance toggle: running again while open closes cleanly.
-    if close_existing() {
+    if instance.close_existing(None) {
         return Ok(());
     }
 
-    write_pid();
-    let result = ui::run(initial_mode, remove_pid);
-    remove_pid();
+    instance.write_pid();
+    let cleanup = instance.clone();
+    let result = ui::run(initial_mode, move || cleanup.remove_pid());
+    instance.remove_pid();
     result
-}
-
-fn pid_file_path() -> PathBuf {
-    let base = env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(env::temp_dir);
-    base.join(PID_FILE)
-}
-
-fn close_existing() -> bool {
-    let path = pid_file_path();
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return false;
-    };
-    let Ok(pid) = raw.trim().parse::<i32>() else {
-        let _ = fs::remove_file(&path);
-        return false;
-    };
-    if pid == std::process::id() as i32 {
-        return false;
-    }
-
-    let alive = Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-
-    let _ = fs::remove_file(&path);
-    if !alive {
-        return false;
-    }
-
-    let _ = Command::new("kill").arg(pid.to_string()).status();
-    true
-}
-
-fn write_pid() {
-    let _ = fs::write(pid_file_path(), std::process::id().to_string());
-}
-
-fn remove_pid() {
-    let _ = fs::remove_file(pid_file_path());
 }

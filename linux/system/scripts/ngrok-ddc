@@ -710,75 +710,6 @@ def serve_rich_clipboard(plain: str, document: str) -> bool:
     return ok
 
 
-# ── DDC Brightness (ddc-slider) ────────────────────────────────────────
-
-
-def ddc_slider_bin() -> str | None:
-    found = shutil.which("ddc-slider")
-    if found:
-        return found
-    for candidate in (Path.home() / ".cargo" / "bin" / "ddc-slider", Path.home() / ".local" / "bin" / "ddc-slider"):
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
-
-
-def ddc_cached_status() -> tuple[str, int | None]:
-    """Read cached monitor model and brightness percentage without blocking."""
-    display = os.environ.get("DDC_DISPLAY", "1")
-    cache_base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-    cache_file = cache_base / "ddc-slider" / display / "brightness.json"
-    try:
-        data = json.loads(cache_file.read_text(encoding="utf-8"))
-        model = str((data.get("monitor") or {}).get("model") or f"Display {display}")
-        br = data.get("brightness") or {}
-        current = int(br["current"])
-        maximum = int(br["max"])
-        if maximum > 0:
-            pct = max(0, min(100, round(current * 100 / maximum)))
-            return model, pct
-    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
-        pass
-    return f"Display {display}", None
-
-
-def run_ddc(args: list[str], detach: bool = False) -> int:
-    binary = ddc_slider_bin()
-    if binary is None:
-        notify("ddc-slider", "ddc-slider não encontrado no PATH", "critical")
-        return 1
-    if detach:
-        subprocess.Popen(
-            [binary, *args],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        return 0
-    res = subprocess.run([binary, *args], capture_output=True, text=True, check=False)
-    if res.returncode != 0:
-        detail = (res.stderr or res.stdout or f"exit {res.returncode}").strip()
-        notify("ddc-slider", detail, "normal")
-    return res.returncode
-
-
-def handle_brightness_cli(args: list[str]) -> int:
-    action = args[0] if args else "popup"
-    if action == "popup":
-        return run_ddc(["popup"], detach=True)
-    if action in ("up", "down"):
-        step = args[1] if len(args) > 1 else "10"
-        return run_ddc([action, "--step", step])
-    if action == "set":
-        if len(args) < 2:
-            sys.stderr.write("Uso: ngrok-ddc --brightness set <0-100>\n")
-            return 1
-        return run_ddc(["set", args[1]])
-    sys.stderr.write("Uso: ngrok-ddc --brightness [popup|up|down|set <0-100>]\n")
-    return 1
-
-
 def main() -> int:
     args = sys.argv[1:]
     if not args or "--help" in args or "-h" in args:
@@ -802,9 +733,6 @@ def main() -> int:
         return stop()
     if "--restart" in args:
         return restart()
-    if "--brightness" in args:
-        idx = args.index("--brightness")
-        return handle_brightness_cli(args[idx + 1:])
     sys.stderr.write(f"Argumento desconhecido: {' '.join(args)}\n")
     return 2
 

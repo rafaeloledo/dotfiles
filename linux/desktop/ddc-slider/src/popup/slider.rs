@@ -1,30 +1,57 @@
 //! Debounced brightness control for the shared character slider.
 
+use crate::bar;
 use crate::ddc::{self, Brightness};
 use crate::panel::SCROLL_STEP;
 use crate::popup::Widgets;
-use crate::bar;
 use gtk4::glib::{ControlFlow, SourceId};
 use gtk4::prelude::*;
 use gtk4::{EventControllerScroll, EventControllerScrollFlags, GestureDrag};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 use std::time::Duration;
 
 const DEBOUNCE_MS: u64 = 180;
 
 pub struct Slider {
-    display: u8,
     debounce: Rc<RefCell<Option<SourceId>>>,
     user_edited: Rc<RefCell<bool>>,
+    write_queue: Arc<(Mutex<Option<u16>>, Condvar)>,
 }
 
 impl Slider {
     pub fn new(display: u8) -> Rc<Self> {
+        let write_queue = Arc::new((Mutex::new(None::<u16>), Condvar::new()));
+        let queue_bg = write_queue.clone();
+        thread::Builder::new()
+            .name("ddc-writer".into())
+            .spawn(move || {
+                let (lock, cvar) = &*queue_bg;
+                loop {
+                    let value = {
+                        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        while guard.is_none() {
+                            guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+                        }
+                        guard.take()
+                    };
+                    if let Some(v) = value {
+                        if let Err(err) = ddc::set_brightness(display, v) {
+                            eprintln!("ddc-slider: {err}");
+                        } else {
+                            bar::request_refresh();
+                        }
+                    }
+                }
+            })
+            .ok();
+
         Rc::new(Self {
-            display,
             debounce: Rc::new(RefCell::new(None)),
             user_edited: Rc::new(RefCell::new(false)),
+            write_queue,
         })
     }
 
@@ -135,16 +162,15 @@ impl Slider {
         if let Some(source) = self.debounce.borrow_mut().take() {
             source.remove();
         }
-        let display = self.display;
+        let queue = self.write_queue.clone();
         let debounce = self.debounce.clone();
         *debounce.borrow_mut() = Some(gtk4::glib::timeout_add_local(
             Duration::from_millis(DEBOUNCE_MS),
             move || {
-                if let Err(err) = ddc::set_brightness(display, value) {
-                    eprintln!("ddc-slider: {err}");
-                } else {
-                    bar::request_refresh();
-                }
+                let (lock, cvar) = &*queue;
+                let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                *guard = Some(value);
+                cvar.notify_one();
                 ControlFlow::Break
             },
         ));

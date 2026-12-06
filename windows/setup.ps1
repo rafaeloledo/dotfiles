@@ -3,24 +3,28 @@
 $dotfiles = Split-Path -Parent $PSScriptRoot
 $config   = "$env:USERPROFILE\.config"
 
-if (-not (Test-Path $config)) { throw ".config not found: $config" }
+function ln($t, $l) {
+    $parent = Split-Path -Parent $l
+    if ($parent -and -not (Test-Path $parent)) {
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+    New-Item -ItemType SymbolicLink -Path $l -Target $t -Force | Out-Null
+}
 
-function ln($t, $l) { New-Item -ItemType SymbolicLink -Path $l -Target $t -Force | Out-Null }
-
-ln "$dotfiles\shared\editor\nvim"                                   "$env:LOCALAPPDATA\nvim"
-ln "$dotfiles\shared\terminal\wezterm"                              "$config\wezterm"
-ln "$dotfiles\windows\autohotkey"                                   "$config\autohotkey"
-ln "$dotfiles\windows\komorebi"                                     "$config\komorebi"
-ln "$dotfiles\windows\PowerShell\Microsoft.PowerShell_profile.ps1"  $PROFILE
-ln "$dotfiles\windows\terminal\psmux"                               "$config\psmux"
-ln "$dotfiles\shared\terminal\yazi"                                 "$env:APPDATA\yazi\config"
-ln "$dotfiles\shared\terminal\alacritty"                            "$env:APPDATA\alacritty"
-New-Item -ItemType Directory -Force -Path "$env:APPDATA\herdr" | Out-Null
-ln "$dotfiles\shared\terminal\herdr\config.toml"                    "$env:APPDATA\herdr\config.toml"
+ln "$dotfiles\.gitconfig"                                          "$env:USERPROFILE\.gitconfig"
+ln "$dotfiles\shared\editor\nvim"                                  "$env:LOCALAPPDATA\nvim"
+ln "$dotfiles\shared\shell\atuin"                                  "$config\atuin"
+ln "$dotfiles\windows\autohotkey"                                  "$config\autohotkey"
+ln "$dotfiles\windows\komorebi"                                    "$config\komorebi"
+ln "$dotfiles\windows\PowerShell\Microsoft.PowerShell_profile.ps1" "$env:USERPROFILE\Documents\PowerShell\Microsoft.PowerShell_profile.ps1"
+ln "$dotfiles\windows\PowerShell\powershell.config.json"           "$env:USERPROFILE\Documents\PowerShell\powershell.config.json"
+ln "$dotfiles\windows\terminal\psmux"                              "$config\psmux"
+ln "$dotfiles\shared\terminal\yazi"                                "$env:APPDATA\yazi\config"
+ln "$dotfiles\windows\terminal\alacritty"                          "$env:APPDATA\alacritty"
+ln "$dotfiles\shared\terminal\herdr\config.toml"                   "$env:APPDATA\herdr\config.toml"
 
 # Windows Terminal — settings.json under the Store package's LocalState.
-# Match any WT variant (Microsoft.WindowsTerminal_*, Microsoft.WindowsTerminalPreview_*, …).
-Get-ChildItem "$env:LOCALAPPDATA\Packages" -Directory -Filter "Microsoft.WindowsTerminal*" |
+Get-ChildItem "$env:LOCALAPPDATA\Packages" -Directory -Filter "Microsoft.WindowsTerminal*" -ErrorAction SilentlyContinue |
     ForEach-Object {
         $wtState = Join-Path $_.FullName "LocalState"
         if (Test-Path $wtState) {
@@ -28,25 +32,20 @@ Get-ChildItem "$env:LOCALAPPDATA\Packages" -Directory -Filter "Microsoft.Windows
         }
     }
 
-# Firefox user.js into every existing profile.
-# Match standard Firefox profile dirs (<8+ alnum id>.<name>) — skips Crash Reports, Pending Pings, etc.
+# Firefox user.js and chrome into every existing profile.
 $ffRoot = "$env:APPDATA\Mozilla\Firefox\Profiles"
 if (Test-Path $ffRoot) {
     Get-ChildItem $ffRoot -Directory |
         Where-Object { $_.Name -match '\.default-release$' } |
         ForEach-Object {
-            ln "$dotfiles\linux\apps\firefox\user.js" "$($_.FullName)\user.js"
-            ln "$dotfiles\linux\apps\firefox\chrome"  "$($_.FullName)\chrome"
+            ln "$dotfiles\shared\apps\firefox\user.js" "$($_.FullName)\user.js"
+            ln "$dotfiles\shared\apps\firefox\chrome"  "$($_.FullName)\chrome"
         }
 }
 
-# Firefox enterprise policy — auto-installs uBlock Origin into every profile.
-# Lives next to firefox.exe under a "distribution" folder.
+# Firefox enterprise policy (AdBlocker Ultimate auto-install).
 foreach ($ffDir in @("$env:ProgramFiles\Mozilla Firefox", "${env:ProgramFiles(x86)}\Mozilla Firefox")) {
     if (Test-Path "$ffDir\firefox.exe") {
-        $dist = Join-Path $ffDir 'distribution'
-        New-Item -ItemType Directory -Force -Path $dist | Out-Null
-        ln "$dotfiles\linux\apps\firefox\policies.json" "$dist\policies.json"
+        ln "$dotfiles\shared\apps\firefox\policies.json" "$ffDir\distribution\policies.json"
     }
 }
-

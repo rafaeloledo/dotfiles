@@ -14,7 +14,7 @@ if tablet_active then
         disabled = true,
     })
     hl.monitor({
-        output   = "HDMI-A-2",
+        output   = "HDMI-A-1",
         disabled = true,
     })
 else
@@ -59,10 +59,10 @@ hl.device({
 
 local terminal    = "ghostty"
 local fileManager = "nautilus"
-local menu        = "~/.cargo/bin/katana"
+local menu        = "katana"
 
 hl.on("hyprland.start", function()
-    hl.exec_cmd("killall ddc-slider 2>/dev/null; killall yorhabar 2>/dev/null; ~/.cargo/bin/yorhabar")
+    hl.exec_cmd("killall ddc-slider 2>/dev/null; killall yorhabar 2>/dev/null; yorhabar")
     hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP && systemctl --user restart apollo.service")
     hl.exec_cmd("hypridle")
     hl.exec_cmd("systemctl --user restart xdg-desktop-portal-hyprland xdg-desktop-portal")
@@ -179,7 +179,7 @@ hl.bind("ALT + O", hl.dsp.exec_cmd("~/.local/scripts/extract_text"), { release =
 hl.bind("SUPER + N",            hl.dsp.exec_cmd("flatpak run md.obsidian.Obsidian"))
 hl.bind("SUPER + SHIFT + S",    hl.dsp.exec_cmd('mkdir -p ~/Screenshots && geom=$(slurp) && [ -n "$geom" ] && grim -g "$geom" - | tee ~/Screenshots/screenshot-$(date +%Y%m%d-%H%M%S).png | wl-copy'))
 hl.bind("SUPER + T",            hl.dsp.exec_cmd("pamixer --default-source -t"))
-hl.bind("SUPER + W",            hl.dsp.exec_cmd("pkill -SIGUSR1 -x yorhabar || ~/.cargo/bin/yorhabar"))
+hl.bind("SUPER + W",            hl.dsp.exec_cmd("pkill -SIGUSR1 -x yorhabar || yorhabar"))
 hl.bind("SUPER + tab",           hl.dsp.focus({ workspace = "previous" }))
 hl.bind("ALT + bracketright", hl.dsp.exec_cmd("~/.local/scripts/nextworkspace"))
 hl.bind("ALT + bracketleft",  hl.dsp.exec_cmd("~/.local/scripts/previousworkspace"))
@@ -213,13 +213,12 @@ hl.bind("SUPER + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 
 hl.bind("ALT + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind("ALT + mouse:273", hl.dsp.window.resize(), { mouse = true })
-hl.bind("ALT + C",                 hl.dsp.window.resize(), { mouse = true })
 
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("pamixer --increase 5 --set-limit 100"),   { locked = true, repeating = true })
 hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("pamixer --decrease 5"),                   { locked = true, repeating = true })
 hl.bind("SUPER + SHIFT + D",     hl.dsp.exec_cmd("pamixer --default-source --toggle-mute"), { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessUp",  hl.dsp.exec_cmd("~/.local/scripts/monitor-brightness up"),   { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown",hl.dsp.exec_cmd("~/.local/scripts/monitor-brightness down"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp",  hl.dsp.exec_cmd("ddc-slider up"),   { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown",hl.dsp.exec_cmd("ddc-slider down"), { locked = true, repeating = true })
 
 hl.bind("XF86AudioNext",  hl.dsp.exec_cmd("playerctl next"),       { locked = true })
 hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })

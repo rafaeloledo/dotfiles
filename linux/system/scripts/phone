@@ -1,3 +1,24 @@
-#!/bin/bash
-# wrapped scrcpy
-scrcpy -t --disable-screensaver -K -w --turn-screen-off
+#!/usr/bin/env bash
+# Launch scrcpy for Android phone mirroring.
+# Usage: phone [--audio] [--fullscreen] [extra scrcpy args...]
+set -euo pipefail
+
+args=(-t --disable-screensaver -K -w --turn-screen-off --no-audio-playback)
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --audio)
+            args=("${args[@]/--no-audio-playback/}")
+            shift
+            ;;
+        --fullscreen|-f)
+            args+=(--stay-awake -f)
+            shift
+            ;;
+        *)
+            args+=("$1")
+            shift
+            ;;
+    esac
+done
+
+exec env SDL_VIDEODRIVER=wayland scrcpy "${args[@]}"

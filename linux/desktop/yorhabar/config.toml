@@ -73,7 +73,7 @@ crit = 90
 format = "{icon}  {volume}%"
 muted_format = "󰝟  muted"
 scroll_step = 2
-on_click = "ags toggle volume-popup"
+on_click = "pavucontrol"
 on_right_click = "pamixer -t"
 
 [battery]
@@ -117,10 +117,10 @@ hide_if_empty = true
 
 [[custom]]
 name = "brightness"
-exec = "~/.cargo/bin/ddc-slider status"
+exec = "ddc-slider status"
 interval = 0
 signal = 10
-on_click = "~/.cargo/bin/ddc-slider popup"
-on_scroll_up = "~/.cargo/bin/ddc-slider up"
-on_scroll_down = "~/.cargo/bin/ddc-slider down"
+on_click = "ddc-slider popup"
+on_scroll_up = "ddc-slider up"
+on_scroll_down = "ddc-slider down"
 hide_if_empty = false

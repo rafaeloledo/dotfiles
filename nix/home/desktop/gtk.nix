@@ -41,7 +41,20 @@
     gtk4.extraConfig = {
       gtk-application-prefer-dark-theme = true;
       gtk-enable-animations = false;
+      gtk-font-rendering = "manual";
+      gtk-hint-font-metrics = true;
+      gtk-xft-antialias = 1;
+      gtk-xft-hinting = 1;
+      gtk-xft-hintstyle = "hintslight";
+      gtk-xft-rgba = "rgb";
     };
+  };
+
+  dconf.settings."org/gnome/desktop/interface" = {
+    font-rendering = "manual";
+    font-antialiasing = "rgba";
+    font-hinting = "slight";
+    font-rgba-order = "rgb";
   };
 
   home.pointerCursor = {

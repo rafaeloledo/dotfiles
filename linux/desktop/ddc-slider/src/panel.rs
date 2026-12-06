@@ -292,20 +292,11 @@ fn join_text(parts: &[Part]) -> String {
 }
 
 fn escape_pango(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    yorha_ui::text::escape_pango(text)
 }
 
 fn truncate_end(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    if max <= 1 {
-        return "…".to_string();
-    }
-    let head: String = text.chars().take(max - 1).collect();
-    format!("{head}…")
+    yorha_ui::text::truncate_chars(text, max)
 }
 
 #[cfg(test)]

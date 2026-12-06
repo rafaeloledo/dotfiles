@@ -31,7 +31,7 @@ CapsLock::Ctrl
 }
 
 #HotIf WinActive("ahk_exe explorer.exe")
-	#q::SendEvent "{Ctrl down}{w down}{w up}{Ctrl down}"
+	#q::SendEvent "{Ctrl down}{w down}{w up}{Ctrl up}"
 #HotIf
 
 #HotIf not (WinActive("ahk_exe League of Legends.exe") or
@@ -63,10 +63,6 @@ WinActive("ahk_exe LeagueClientUx.exe"))
 WinActive("ahk_exe Code.exe")
 	!+R:: SendEvent "{F5}"
 	!R:: SendEvent "{Ctrl down}{F5}{Ctrl up}"
-#HotIf
-
-#HotIf WinActive("ahk_exe msedge.exe")
-	^p::^p
 #HotIf
 
 #HotIf WinActive("ahk_exe chrome.exe")

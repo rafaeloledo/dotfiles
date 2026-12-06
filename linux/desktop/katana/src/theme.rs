@@ -1,14 +1,7 @@
-/// YoRHa / NieR:Automata palette aligned with yorhabar, Mako, and ddc-slider.
-pub const BG0: &str = "#0b0b0e";
-pub const BG1: &str = "#13131a";
-pub const BG2: &str = "#1d1d26";
-pub const BG_SEL: &str = "#1c1914";
-pub const FG0: &str = "#dcdce8";
-pub const FG1: &str = "#7a7a8e";
-pub const FG_GHOST: &str = "#52556b";
-pub const GOLD: &str = "#c8a86a";
-pub const CYAN: &str = "#4fc8c8";
-pub const AMBER: &str = "#c89040";
+/// YoRHa / NieR:Automata palette shared from `yorha-ui`.
+pub use yorha_ui::palette::{
+    AMBER, BG0, BG1, BG2, BG_SEL, CYAN, FG0, FG1, FG_DIM as FG_GHOST, FONT_FAMILY, GOLD,
+};
 
 pub const WINDOW_WIDTH_PX: i32 = 700;
 
@@ -19,6 +12,7 @@ window.katana-window {{
     background-color: {BG0};
     border: 1px solid {GOLD};
     border-radius: 0px;
+    font-family: {FONT_FAMILY};
 }}
 
 .katana-root {{
@@ -31,13 +25,8 @@ window.katana-window {{
     padding: 7px 14px;
 }}
 
-.katana-hud-tag {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
-    font-size: 11px;
-}}
-
+.katana-hud-tag,
 .katana-counter {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
 }}
 
@@ -51,7 +40,6 @@ window.katana-window {{
     background-color: {BG2};
     border-left: 2px solid {GOLD};
     color: {GOLD};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     font-weight: 700;
     padding: 3px 9px;
@@ -65,7 +53,6 @@ window.katana-window {{
 
 .katana-chevron {{
     color: {CYAN};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 15px;
     font-weight: 700;
     margin-right: 8px;
@@ -79,7 +66,6 @@ entry.katana-entry {{
     box-shadow: none;
     color: {FG0};
     caret-color: {CYAN};
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 13px;
     padding: 2px 0px;
     margin: 0px;
@@ -98,7 +84,6 @@ entry.katana-entry placeholder {{
 }}
 
 label.katana-ghost {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 13px;
     padding: 2px 0px;
     margin: 0px;
@@ -135,14 +120,12 @@ label.katana-ghost {{
 }}
 
 .katana-row-tag {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     font-weight: 700;
     margin-right: 10px;
 }}
 
 .katana-row-cmd {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 12px;
     color: {FG0};
 }}
@@ -152,14 +135,12 @@ label.katana-ghost {{
 }}
 
 .katana-row-hint {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     color: {FG1};
     margin-left: 8px;
 }}
 
 .katana-empty {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 11px;
     color: {FG1};
     padding: 12px 10px;
@@ -172,7 +153,6 @@ label.katana-ghost {{
 }}
 
 .katana-footer-text {{
-    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
     font-size: 10px;
     color: {FG1};
 }}
