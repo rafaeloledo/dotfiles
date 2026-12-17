@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import grp
 import os
 import shutil
 import subprocess
@@ -253,8 +254,16 @@ def apply_system_check(
         return ActionResult(check.label, rc == 0, str(p["shell"]) if rc == 0 else f"rc={rc}")
 
     if kind == "group":
-        rc = _run_cmd(["sudo", "usermod", "-aG", str(p["group"]), str(p["user"])], dry_run=dry_run)
-        return ActionResult(check.label, rc == 0, f"+{p['group']}" if rc == 0 else f"rc={rc}")
+        group = str(p["group"])
+        user = str(p["user"])
+        if not dry_run:
+            try:
+                grp.getgrnam(group)
+            except KeyError:
+                _log_err(f"Group '{group}' does not exist in /etc/group — install its owning package first")
+                return ActionResult(check.label, False, f"missing group '{group}'")
+        rc = _run_cmd(["sudo", "usermod", "-aG", group, user], dry_run=dry_run)
+        return ActionResult(check.label, rc == 0, f"+{group}" if rc == 0 else f"rc={rc}")
 
     if kind == "kernel_module":
         mod = str(p["module"])

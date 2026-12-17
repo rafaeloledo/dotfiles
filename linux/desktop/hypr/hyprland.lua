@@ -65,6 +65,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("killall ddc-slider 2>/dev/null; killall yorhabar 2>/dev/null; yorhabar")
     hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP && systemctl --user restart apollo.service")
     hl.exec_cmd("hypridle")
+    hl.exec_cmd("kdeconnectd")
     hl.exec_cmd("systemctl --user restart xdg-desktop-portal-hyprland xdg-desktop-portal")
 end)
 
@@ -176,6 +177,7 @@ hl.bind("ALT + SHIFT + A",    hl.dsp.exec_cmd("pavucontrol"))
 hl.bind("ALT + B",            hl.dsp.exec_cmd("brave"))
 -- hl.bind("SUPER + B",            hl.dsp.exec_cmd("google-chrome-stable"))
 hl.bind("ALT + O", hl.dsp.exec_cmd("~/.local/scripts/extract_text"), { release = true, dont_inhibit = true })
+hl.bind("F8",      hl.dsp.exec_cmd("whisper-hud"), { release = true, dont_inhibit = true })
 hl.bind("SUPER + N",            hl.dsp.exec_cmd("flatpak run md.obsidian.Obsidian"))
 hl.bind("SUPER + SHIFT + S",    hl.dsp.exec_cmd('mkdir -p ~/Screenshots && geom=$(slurp) && [ -n "$geom" ] && grim -g "$geom" - | tee ~/Screenshots/screenshot-$(date +%Y%m%d-%H%M%S).png | wl-copy'))
 hl.bind("SUPER + T",            hl.dsp.exec_cmd("pamixer --default-source -t"))
@@ -197,8 +199,11 @@ hl.bind("SUPER + J", hl.dsp.focus({ direction = "down" }))
 hl.bind("SUPER + K", hl.dsp.focus({ direction = "up" }))
 hl.bind("SUPER + L", hl.dsp.focus({ direction = "right" }))
 -- hl.bind("ALT + ALT + L", hl.dsp.exec_cmd("~/.local/scripts/lock-screen"))
+local shot_focused_monitor = 'mon=$(hyprctl -j monitors | jq -r \'.[] | select(.focused) | .name\' | head -n1) && grim ${mon:+-o "$mon"} - | wl-copy'
 hl.bind("SUPER + SHIFT + P",                      hl.dsp.exec_cmd("grim - | wl-copy"))
 hl.bind("Print",                                  hl.dsp.exec_cmd("grim - | wl-copy"))
+hl.bind("CTRL + ALT + Print",                     hl.dsp.exec_cmd(shot_focused_monitor))
+hl.bind("CTRL + ALT + Sys_Req",                   hl.dsp.exec_cmd(shot_focused_monitor))
 
 
 for i = 1, 10 do

@@ -1,4 +1,7 @@
-# ctrl+shift+, - reload
+# ctrl-shift-,: reload
+# ctrl-alt-hjkl: transiciona entre splits
+# ctrl-shift-enter: zoom no split atual
+# ctrl-d (ou exit): fecha o split atual (não há atalho padrão para close_surface no Linux; ctrl-shift-w fecha a aba toda)
 
 window-decoration = true
 font-size = 20
@@ -16,3 +19,12 @@ gtk-wide-tabs = false
 gtk-custom-css = ~/.config/ghostty/custom.css
 app-notifications = false
 desktop-notifications = false
+
+keybind = ctrl+alt+arrow_up=unbind
+keybind = ctrl+alt+arrow_down=unbind
+keybind = ctrl+alt+arrow_left=unbind
+keybind = ctrl+alt+arrow_right=unbind
+keybind = ctrl+alt+h=goto_split:left
+keybind = ctrl+alt+j=goto_split:down
+keybind = ctrl+alt+k=goto_split:up
+keybind = ctrl+alt+l=goto_split:right

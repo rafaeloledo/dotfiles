@@ -38,7 +38,7 @@ pub fn run(prompt: Option<String>) -> Result<bool> {
     root.add_css_class("blade-root");
 
     // Header
-    let header = GtkBox::new(Orientation::Horizontal, 8);
+    let header = GtkBox::new(Orientation::Horizontal, 12);
     header.add_css_class("blade-header");
 
     let tag = Label::builder()
@@ -67,7 +67,7 @@ pub fn run(prompt: Option<String>) -> Result<bool> {
     root.append(&header);
 
     // Body
-    let body = GtkBox::new(Orientation::Vertical, 10);
+    let body = GtkBox::new(Orientation::Vertical, 15);
     body.add_css_class("blade-askpass-body");
 
     let prompt_text = prompt
@@ -88,7 +88,7 @@ pub fn run(prompt: Option<String>) -> Result<bool> {
         .build();
     prompt_lbl.add_css_class("blade-askpass-prompt");
 
-    let inputbar = GtkBox::new(Orientation::Horizontal, 8);
+    let inputbar = GtkBox::new(Orientation::Horizontal, 12);
     inputbar.add_css_class("blade-askpass-inputbar");
 
     let chevron = Label::builder()
@@ -114,7 +114,7 @@ pub fn run(prompt: Option<String>) -> Result<bool> {
     root.append(&body);
 
     // Footer
-    let footer = GtkBox::new(Orientation::Horizontal, 8);
+    let footer = GtkBox::new(Orientation::Horizontal, 12);
     footer.add_css_class("blade-footer");
 
     let hints = Label::builder()

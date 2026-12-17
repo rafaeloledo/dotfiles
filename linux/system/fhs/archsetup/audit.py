@@ -518,6 +518,7 @@ def run_audit(manifest: Manifest) -> AuditReport:
 
     # User groups
     user_groups: set[str] = set()
+    existing_groups = {g.gr_name for g in grp.getgrall()}
     try:
         pw_entry = pwd.getpwnam(user)
         user_groups.add(grp.getgrgid(pw_entry.pw_gid).gr_name)
@@ -529,13 +530,19 @@ def run_audit(manifest: Manifest) -> AuditReport:
 
     for gname in sys_spec.groups:
         in_grp = gname in user_groups
+        if in_grp:
+            actual = "member"
+        elif gname in existing_groups:
+            actual = "not a member"
+        else:
+            actual = "group missing"
         sys_checks.append(
             SystemCheckStatus(
                 check_id=f"group:{gname}",
                 category="identity",
                 label=f"Group membership: {gname}",
                 expected=f"{user} in {gname}",
-                actual="member" if in_grp else "not a member",
+                actual=actual,
                 status="ok" if in_grp else "drift",
                 detail=f"usermod -aG {gname} {user}",
                 action_kind="group",

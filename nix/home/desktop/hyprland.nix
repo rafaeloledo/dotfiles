@@ -230,9 +230,10 @@ in
         ]
         ++ workspaceBinds;
 
-      # Release + non-inhibiting OCR screenshot bind
+      # Release + non-inhibiting OCR screenshot & Whisper dictation binds
       bindrn = [
         "ALT, O, exec, ~/.local/scripts/extract_text"
+        ", F8, exec, whisper-hud"
       ];
 
       # Mouse move / resize

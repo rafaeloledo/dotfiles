@@ -5,7 +5,7 @@ Cross-platform dotfiles for Linux (Arch + Hyprland) and Windows.
 ## Layout
 
 - `shared/` — configs used on both Linux and Windows (nvim, fish, atuin, tmux, yazi, lazygit, herdr, firefox, sublime-text).
-- `linux/` — Linux-only: Hyprland, Rust desktop workspace (`ddc-slider`, `katana`, `yorhabar`, `xmrig-blade-ui`, `yorha-ui`), mako, GTK, system scripts & Arch provisioning (`fhs/`).
+- `linux/` — Linux-only: Hyprland, `xmrig-blade-ui` (with `katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` maintained in `github.com/rafaeloledo/yorha`), mako, GTK, system scripts & Arch provisioning (`fhs/`).
 - `windows/` — Windows-only: Alacritty, PowerShell profile, psmux, komorebi, autohotkey, Windows Terminal, setup scripts.
 - `nix/` — Separate NixOS / Home Manager flake configuration.
 

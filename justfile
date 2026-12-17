@@ -9,7 +9,7 @@ archlinux-link:
 
     for src in \
         linux/desktop/{hypr,yorhabar,mako,gtk-3.0,gtk-4.0} \
-        linux/system/environment.d \
+        linux/system/{environment.d,wireplumber} \
         shared/terminal/{ghostty,tmux,yazi,lazygit} \
         shared/editor/nvim \
         shared/shell/{fish,atuin}
@@ -24,6 +24,10 @@ archlinux-link:
     ln -nfs "{{dots}}/shared/editor/sublime-text/Packages/User/Preferences.sublime-settings" \
             "{{cfg}}/sublime-text/Packages/User/Preferences.sublime-settings"
 
+    mkdir -p "{{home}}/.gemini/antigravity-cli"
+    ln -nfs "{{dots}}/linux/apps/antigravity-cli/settings.json" \
+            "{{home}}/.gemini/antigravity-cli/settings.json"
+
     mkdir -p "{{home}}/.local"
     ln -nfs "{{dots}}/linux/system/scripts" "{{home}}/.local/scripts"
     ln -nfs "{{dots}}/linux/wallpapers"     "{{home}}/wallpapers"
@@ -36,20 +40,12 @@ archlinux-link:
         ln -nfs "{{dots}}/shared/apps/firefox/chrome"  "$ff_profile/chrome"
     done
 
-# Build and install all Rust desktop tools from the shared workspace.
-desktop-install: ddc-slider-install katana-install yorhabar-install xmrig-blade-ui-install
+# Build and install all Rust desktop tools (yorha suite + xmrig-blade-ui).
+desktop-install: yorha-install xmrig-blade-ui-install
 
-# Build and install the DDC/CI brightness applet.
-ddc-slider-install:
-    cargo install --path "{{dots}}/linux/desktop/ddc-slider" --locked --force
-
-# Build and install the Katana command runner overlay.
-katana-install:
-    cargo install --path "{{dots}}/linux/desktop/katana" --locked --force
-
-# Build and install the YoRHa Bar status bar.
-yorhabar-install:
-    cargo install --path "{{dots}}/linux/desktop/yorhabar" --locked --force
+# Build and install the YoRHa desktop suite (katana, whisper-hud, yorhabar, ddc-slider).
+yorha-install:
+    cargo install --git https://github.com/rafaeloledo/yorha --locked --force
 
 # Build and install the YoRHa GTK4 overlay & askpass for xmrig-blade.
 xmrig-blade-ui-install:

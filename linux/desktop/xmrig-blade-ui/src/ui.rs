@@ -175,7 +175,7 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
 
     // 1. Draggable HUD Header
     let header_handle = WindowHandle::new();
-    let header = GtkBox::new(Orientation::Horizontal, 8);
+    let header = GtkBox::new(Orientation::Horizontal, 12);
     header.add_css_class("blade-header");
 
     let hud_tag = Label::builder()
@@ -208,7 +208,7 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     root.append(&header_handle);
 
     // 2A. Standby / Pending Restore Bar (visible when idle)
-    let status_bar = GtkBox::new(Orientation::Horizontal, 10);
+    let status_bar = GtkBox::new(Orientation::Horizontal, 14);
     status_bar.add_css_class("blade-status-bar");
 
     let status_label = Label::builder()
@@ -231,12 +231,12 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     root.append(&status_bar);
 
     // 2B. Live Telemetry Hero Card (visible when active)
-    let hero_box = GtkBox::new(Orientation::Vertical, 6);
+    let hero_box = GtkBox::new(Orientation::Vertical, 9);
     hero_box.add_css_class("blade-hero");
 
-    let hero_top = GtkBox::new(Orientation::Horizontal, 10);
+    let hero_top = GtkBox::new(Orientation::Horizontal, 14);
 
-    let hero_left = GtkBox::new(Orientation::Vertical, 2);
+    let hero_left = GtkBox::new(Orientation::Vertical, 3);
     hero_left.set_hexpand(true);
 
     let hero_hr_lbl = Label::builder()
@@ -260,7 +260,7 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     hero_left.append(&hero_hr_lbl);
     hero_left.append(&hero_sub_lbl);
 
-    let hero_btns = GtkBox::new(Orientation::Horizontal, 6);
+    let hero_btns = GtkBox::new(Orientation::Horizontal, 9);
     hero_btns.set_valign(Align::Center);
 
     let pause_btn = Button::with_label("PAUSE [p]");
@@ -326,7 +326,7 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     root.append(&hero_box);
 
     // 2C. Collapsible Live Log Drawer
-    let logs_box = GtkBox::new(Orientation::Vertical, 4);
+    let logs_box = GtkBox::new(Orientation::Vertical, 6);
     logs_box.add_css_class("blade-logs-box");
     logs_box.set_visible(false);
 
@@ -349,10 +349,10 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     root.append(&logs_box);
 
     // 3. Thread Selector Strip
-    let thread_section = GtkBox::new(Orientation::Vertical, 8);
+    let thread_section = GtkBox::new(Orientation::Vertical, 12);
     thread_section.add_css_class("blade-section");
 
-    let thread_top = GtkBox::new(Orientation::Horizontal, 8);
+    let thread_top = GtkBox::new(Orientation::Horizontal, 12);
     let thread_title = Label::builder()
         .halign(Align::Start)
         .hexpand(true)
@@ -374,7 +374,7 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     thread_top.append(&thread_title);
     thread_top.append(&cpu_model_lbl);
 
-    let pills_row = GtkBox::new(Orientation::Horizontal, 4);
+    let pills_row = GtkBox::new(Orientation::Horizontal, 6);
     let minus_btn = Button::with_label("−");
     minus_btn.add_css_class("blade-step-btn");
     minus_btn.set_can_focus(false);
@@ -405,7 +405,7 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     root.append(&thread_section);
 
     // 4. Core Affinity & Tuning Preview Panel
-    let preview_box = GtkBox::new(Orientation::Vertical, 4);
+    let preview_box = GtkBox::new(Orientation::Vertical, 6);
     preview_box.add_css_class("blade-preview");
 
     let preview_top = Label::builder()
@@ -485,7 +485,7 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     root.append(&actions_box);
 
     // 6. Runtime Option Toggles
-    let opts_bar = GtkBox::new(Orientation::Horizontal, 8);
+    let opts_bar = GtkBox::new(Orientation::Horizontal, 12);
     opts_bar.add_css_class("blade-options-bar");
 
     let opts_lbl = Label::builder()
@@ -523,7 +523,7 @@ pub fn run(initial_mode: Option<InitialMode>, on_exit: impl Fn() + 'static) -> R
     root.append(&toast_lbl);
 
     // 8. Footer
-    let footer = GtkBox::new(Orientation::Horizontal, 8);
+    let footer = GtkBox::new(Orientation::Horizontal, 12);
     footer.add_css_class("blade-footer");
     let footer_lbl = Label::builder()
         .use_markup(true)

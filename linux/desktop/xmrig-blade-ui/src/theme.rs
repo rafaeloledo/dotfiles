@@ -5,8 +5,8 @@ pub use yorha_ui::palette::{
 pub const BG_LOG: &str = "#08080b";
 pub const GREEN: &str = "#7ec699";
 
-pub const WINDOW_WIDTH_PX: i32 = 780;
-pub const ASKPASS_WIDTH_PX: i32 = 480;
+pub const WINDOW_WIDTH_PX: i32 = 1170;
+pub const ASKPASS_WIDTH_PX: i32 = 720;
 
 pub fn css() -> String {
     format!(
@@ -25,18 +25,19 @@ window.blade-window {{
 .blade-header {{
     background-color: {BG1};
     border-bottom: 1px solid {BG2};
-    padding: 8px 14px;
+    padding: 12px 22px;
 }}
 
 .blade-mono {{
+    font-size: 25px;
 }}
 
 .blade-hud-tag {{
-    font-size: 11px;
+    font-size: 17px;
 }}
 
 .blade-hw-badge {{
-    font-size: 11px;
+    font-size: 17px;
     color: {FG1};
 }}
 
@@ -46,11 +47,11 @@ button.blade-close-btn {{
     border: 1px solid {BG2};
     border-radius: 0px;
     color: {FG1};
-    font-size: 10px;
+    font-size: 15px;
     font-weight: 700;
-    padding: 1px 6px;
-    min-height: 18px;
-    min-width: 20px;
+    padding: 2px 9px;
+    min-height: 27px;
+    min-width: 30px;
 }}
 
 button.blade-close-btn:hover {{
@@ -62,7 +63,7 @@ button.blade-close-btn:hover {{
 .blade-status-bar {{
     background-color: {BG1};
     border-bottom: 1px solid {BG2};
-    padding: 7px 14px;
+    padding: 11px 22px;
 }}
 
 .blade-status-warn {{
@@ -71,7 +72,7 @@ button.blade-close-btn:hover {{
 }}
 
 .blade-status-label {{
-    font-size: 11px;
+    font-size: 17px;
     color: {FG0};
 }}
 
@@ -79,7 +80,7 @@ button.blade-close-btn:hover {{
 .blade-hero {{
     background-color: #0f1615;
     border-bottom: 1px solid {GREEN};
-    padding: 10px 14px;
+    padding: 15px 22px;
 }}
 
 .blade-hero-paused {{
@@ -98,33 +99,33 @@ button.blade-close-btn:hover {{
 }}
 
 .blade-hero-hr {{
-    font-size: 22px;
+    font-size: 33px;
     font-weight: 700;
     color: {CYAN};
 }}
 
 .blade-hero-sub {{
-    font-size: 11px;
+    font-size: 17px;
     color: {FG1};
 }}
 
 .blade-sparkline {{
-    font-size: 12px;
-    letter-spacing: 0.5px;
+    font-size: 18px;
+    letter-spacing: 0.8px;
     color: {CYAN};
 }}
 
 .blade-telemetry-line {{
-    font-size: 10px;
+    font-size: 15px;
     color: {FG1};
 }}
 
 .blade-threads-line {{
-    font-size: 10px;
+    font-size: 15px;
     color: {FG0};
     background-color: {BG0};
     border: 1px solid {BG2};
-    padding: 5px 8px;
+    padding: 8px 12px;
 }}
 
 button.blade-ctrl-btn {{
@@ -133,10 +134,10 @@ button.blade-ctrl-btn {{
     border: 1px solid {CYAN};
     border-radius: 0px;
     color: {CYAN};
-    font-size: 10px;
+    font-size: 15px;
     font-weight: 700;
-    padding: 3px 10px;
-    min-height: 22px;
+    padding: 5px 15px;
+    min-height: 33px;
 }}
 
 button.blade-ctrl-btn:hover {{
@@ -171,10 +172,10 @@ button.blade-stop-btn {{
     border: 1px solid {RED};
     border-radius: 0px;
     color: {RED};
-    font-size: 10px;
+    font-size: 15px;
     font-weight: 700;
-    padding: 3px 10px;
-    min-height: 22px;
+    padding: 5px 15px;
+    min-height: 33px;
 }}
 
 button.blade-stop-btn:hover {{
@@ -186,25 +187,25 @@ button.blade-stop-btn:hover {{
 .blade-logs-box {{
     background-color: {BG_LOG};
     border-bottom: 1px solid {BG2};
-    padding: 7px 14px;
+    padding: 11px 22px;
 }}
 
 .blade-logs-text {{
-    font-size: 10px;
+    font-size: 15px;
     color: {FG1};
 }}
 
 .blade-section {{
     background-color: {BG0};
     border-bottom: 1px solid {BG2};
-    padding: 9px 14px;
+    padding: 14px 22px;
 }}
 
 .blade-section-title {{
-    font-size: 10px;
+    font-size: 15px;
     font-weight: 700;
     color: {GOLD};
-    letter-spacing: 0.6px;
+    letter-spacing: 0.9px;
 }}
 
 button.blade-step-btn {{
@@ -213,11 +214,11 @@ button.blade-step-btn {{
     border: 1px solid {BG2};
     border-radius: 0px;
     color: {FG0};
-    font-size: 12px;
+    font-size: 18px;
     font-weight: 700;
-    padding: 3px 9px;
-    min-width: 28px;
-    min-height: 26px;
+    padding: 5px 14px;
+    min-width: 42px;
+    min-height: 39px;
 }}
 
 button.blade-step-btn:hover {{
@@ -231,11 +232,11 @@ button.blade-pill {{
     border: 1px solid {BG2};
     border-radius: 0px;
     color: {FG1};
-    font-size: 11px;
+    font-size: 17px;
     font-weight: 600;
-    padding: 3px 0px;
-    min-width: 34px;
-    min-height: 26px;
+    padding: 5px 0px;
+    min-width: 51px;
+    min-height: 39px;
 }}
 
 button.blade-pill:hover {{
@@ -272,28 +273,28 @@ button.blade-pill-selected:hover {{
 .blade-preview {{
     background-color: {BG1};
     border-bottom: 1px solid {BG2};
-    padding: 8px 14px;
+    padding: 12px 22px;
 }}
 
 .blade-core-map {{
-    font-size: 11px;
+    font-size: 17px;
     color: {FG0};
 }}
 
 .blade-meta-line {{
-    font-size: 10px;
+    font-size: 15px;
     color: {FG1};
 }}
 
 .blade-actions {{
     background-color: {BG0};
-    padding: 5px 10px;
+    padding: 8px 14px;
 }}
 
 .blade-row {{
     background-color: transparent;
     border-left: 2px solid transparent;
-    padding: 6px 10px;
+    padding: 10px 14px;
     margin: 1px 0px;
 }}
 
@@ -311,13 +312,13 @@ button.blade-pill-selected:hover {{
 }}
 
 .blade-row-tag {{
-    font-size: 10px;
+    font-size: 15px;
     font-weight: 700;
-    margin-right: 10px;
+    margin-right: 14px;
 }}
 
 .blade-row-title {{
-    font-size: 12px;
+    font-size: 20px;
     color: {FG0};
 }}
 
@@ -326,15 +327,15 @@ button.blade-pill-selected:hover {{
 }}
 
 .blade-row-desc {{
-    font-size: 10px;
+    font-size: 15px;
     color: {FG1};
-    margin-left: 8px;
+    margin-left: 12px;
 }}
 
 .blade-options-bar {{
     background-color: {BG1};
     border-top: 1px solid {BG2};
-    padding: 6px 14px;
+    padding: 10px 22px;
 }}
 
 button.blade-opt-toggle {{
@@ -343,9 +344,9 @@ button.blade-opt-toggle {{
     border: 1px solid {BG2};
     border-radius: 0px;
     color: {FG1};
-    font-size: 10px;
-    padding: 2px 8px;
-    min-height: 22px;
+    font-size: 15px;
+    padding: 4px 12px;
+    min-height: 33px;
 }}
 
 button.blade-opt-toggle:hover {{
@@ -362,8 +363,8 @@ button.blade-opt-toggle-on {{
 .blade-toast {{
     background-color: #111917;
     border-top: 1px solid {GREEN};
-    padding: 6px 14px;
-    font-size: 11px;
+    padding: 10px 22px;
+    font-size: 17px;
     color: {GREEN};
 }}
 
@@ -376,29 +377,29 @@ button.blade-opt-toggle-on {{
 .blade-footer {{
     background-color: {BG1};
     border-top: 1px solid {BG2};
-    padding: 6px 14px;
+    padding: 10px 22px;
 }}
 
 .blade-footer-text {{
-    font-size: 10px;
+    font-size: 15px;
     color: {FG1};
 }}
 
 /* Askpass specific styling */
 .blade-askpass-body {{
     background-color: {BG0};
-    padding: 12px 14px;
+    padding: 18px 22px;
 }}
 
 .blade-askpass-prompt {{
-    font-size: 11px;
+    font-size: 17px;
     color: {FG0};
 }}
 
 .blade-askpass-inputbar {{
     background-color: {BG1};
     border: 1px solid {BG2};
-    padding: 7px 10px;
+    padding: 11px 16px;
 }}
 
 .blade-askpass-inputbar:focus-within {{
@@ -414,8 +415,8 @@ passwordentry.blade-pw-entry > text {{
     box-shadow: none;
     color: {FG0};
     caret-color: {CYAN};
-    font-size: 13px;
-    min-height: 24px;
+    font-size: 22px;
+    min-height: 36px;
 }}
 "#
     )

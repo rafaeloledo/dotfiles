@@ -9,6 +9,7 @@ opt.scrolloff = 10
 opt.list = false
 opt.breakindent = true
 opt.laststatus = 2
+opt.conceallevel = 0 -- show raw markdown/markup instead of concealing delimiters
 opt.swapfile = false
 opt.backup = false
 opt.writebackup = false

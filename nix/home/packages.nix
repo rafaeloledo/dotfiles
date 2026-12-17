@@ -16,6 +16,7 @@ let
   localRustApps = [
     pkgs.ddc-slider
     pkgs.katana
+    pkgs.whisper-hud
     pkgs.yorhabar
     pkgs.xmrig-blade-ui
   ];

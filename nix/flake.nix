@@ -9,6 +9,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    yorha = {
+      url = "github:rafaeloledo/yorha";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Optional: uncomment if you want bleeding-edge Hyprland from upstream git
     # hyprland.url = "github:hyprwm/Hyprland";
   };
@@ -18,6 +23,7 @@
       self,
       nixpkgs,
       home-manager,
+      yorha,
       ...
     }@inputs:
     let
@@ -45,9 +51,13 @@
 
       localOverlay = import ./pkgs { inherit dotfilesRoot; };
 
+      overlays = [
+        yorha.overlays.default
+        localOverlay
+      ];
+
       pkgs = import nixpkgs {
-        inherit system;
-        overlays = [ localOverlay ];
+        inherit system overlays;
         config = {
           allowUnfree = true;
           android_sdk.accept_license = true;
@@ -76,7 +86,7 @@
           modules = [
             {
               nixpkgs = {
-                overlays = [ localOverlay ];
+                inherit overlays;
                 config = {
                   allowUnfree = true;
                   android_sdk.accept_license = true;
@@ -124,8 +134,10 @@
       # Custom Rust desktop tools + bootable installer ISO
       packages.${system} = {
         inherit (pkgs)
+          yorha
           ddc-slider
           katana
+          whisper-hud
           yorhabar
           xmrig-blade-ui
           ;

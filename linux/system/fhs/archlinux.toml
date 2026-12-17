@@ -22,6 +22,7 @@ repo = [
   "fish",
   "flatpak",
   "fzf",
+  "glow",
   "jq",
   "less",
   "ncdu",
@@ -303,7 +304,8 @@ description = "Continuous peer-to-peer file synchronization"
 timezone = "America/Bahia"
 local_rtc = true
 shell = "/usr/bin/fish"
-groups = ["i2c", "video", "wheel"]
+# Mirrors nix/modules/nixos/users.nix (`libvirtd` -> `libvirt` on Arch; `networkmanager` uses `wheel` polkit rule)
+groups = ["wheel", "video", "i2c", "docker", "libvirt", "input"]
 kernel_modules = ["i2c-dev"]
 run_mise_install = true
 nix_unstable_channel = false
