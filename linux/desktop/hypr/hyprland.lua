@@ -37,6 +37,41 @@ else
     })
 end
 
+local dual_workspace_rules = {}
+
+for i = 1, 5 do
+    dual_workspace_rules[#dual_workspace_rules + 1] = hl.workspace_rule({
+        workspace = tostring(i),
+        monitor   = "DP-1",
+        default   = (i == 1) or nil,
+        enabled   = false,
+    })
+end
+
+for i = 6, 10 do
+    dual_workspace_rules[#dual_workspace_rules + 1] = hl.workspace_rule({
+        workspace = tostring(i),
+        monitor   = "HDMI-A-1",
+        default   = (i == 6) or nil,
+        enabled   = false,
+    })
+end
+
+local function sync_workspace_rules()
+    local tablet = hl.get_monitor("TABLET")
+    local hdmi   = hl.get_monitor("HDMI-A-1")
+    local split  = (tablet == nil) and (hdmi ~= nil) and hdmi.enabled
+
+    for _, rule in ipairs(dual_workspace_rules) do
+        rule:set_enabled(split)
+    end
+end
+
+sync_workspace_rules()
+hl.on("monitor.added", sync_workspace_rules)
+hl.on("monitor.removed", sync_workspace_rules)
+hl.on("monitor.layout_changed", sync_workspace_rules)
+
 hl.device({
     name   = "touch-passthrough-1",
     output = "TABLET",
