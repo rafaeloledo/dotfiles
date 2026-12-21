@@ -1,13 +1,10 @@
-[workspace]
-resolver = "2"
-members = [
-    "xmrig-blade-ui",
-]
-
-[workspace.package]
+[package]
+name = "xmrig-blade-ui"
+version = "0.1.0"
 edition = "2021"
+description = "YoRHa GTK4 layer-shell overlay and graphical sudo askpass for xmrig-blade"
 
-[workspace.dependencies]
+[dependencies]
 anyhow = "1"
 gtk4 = "0.11"
 gtk4-layer-shell = "0.8"

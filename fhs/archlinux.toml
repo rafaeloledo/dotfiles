@@ -1,7 +1,7 @@
 # ==============================================================================
 #  YORHA // ARCHLINUX DECLARATIVE MANIFEST
 #  Single source of truth for packages, services, flatpaks, and system invariants.
-#  Managed by: dotfiles/system/fhs/setup-archlinux
+#  Managed by: dotfiles/fhs/setup-archlinux
 # ==============================================================================
 
 [meta]

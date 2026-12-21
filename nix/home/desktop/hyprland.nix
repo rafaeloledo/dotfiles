@@ -21,9 +21,9 @@ let
   );
 in
 {
-  # Mirrors `desktop/hypr/hyprland.lua` in idiomatic Home Manager Nix syntax.
+  # Mirrors `hypr/hyprland.lua` in idiomatic Home Manager Nix syntax.
   # Note: Dynamic TABLET vs DP-1 monitor handoff during streaming is driven by
-  # `~/.local/scripts/sunshine-tablet-connect` & `sunshine-tablet-disconnect`.
+  # `~/.local/bin/sunshine-tablet-connect` & `sunshine-tablet-disconnect`.
   wayland.windowManager.hyprland = {
     enable = true;
     configType = "hyprlang";
@@ -196,14 +196,14 @@ in
           "SUPER, Tab, workspace, previous"
 
           # Workspace cycling
-          "ALT, bracketright, exec, ~/.local/scripts/nextworkspace"
-          "ALT, bracketleft, exec, ~/.local/scripts/previousworkspace"
-          "ALT, Page_Up, exec, ~/.local/scripts/previousworkspace"
-          "ALT, Page_Down, exec, ~/.local/scripts/nextworkspace"
-          "SUPER, Left, exec, ~/.local/scripts/previousworkspace"
-          "SUPER, Right, exec, ~/.local/scripts/nextworkspace"
-          "SUPER, Up, exec, ~/.local/scripts/previousworkspace"
-          "SUPER, Down, exec, ~/.local/scripts/nextworkspace"
+          "ALT, bracketright, exec, ~/.local/bin/nextworkspace"
+          "ALT, bracketleft, exec, ~/.local/bin/previousworkspace"
+          "ALT, Page_Up, exec, ~/.local/bin/previousworkspace"
+          "ALT, Page_Down, exec, ~/.local/bin/nextworkspace"
+          "SUPER, Left, exec, ~/.local/bin/previousworkspace"
+          "SUPER, Right, exec, ~/.local/bin/nextworkspace"
+          "SUPER, Up, exec, ~/.local/bin/previousworkspace"
+          "SUPER, Down, exec, ~/.local/bin/nextworkspace"
 
           # Window state & focus
           "SUPER, F, fullscreen"
@@ -232,7 +232,7 @@ in
 
       # Release + non-inhibiting OCR screenshot & Whisper dictation binds
       bindrn = [
-        "ALT, O, exec, ~/.local/scripts/extract_text"
+        "ALT, O, exec, ~/.local/bin/extract_text"
         ", F8, exec, whisper-hud"
       ];
 
@@ -249,8 +249,8 @@ in
         ", XF86AudioLowerVolume, exec, pamixer --decrease 5"
         ", XF86AudioMute, exec, pamixer -t"
         "SUPER SHIFT, D, exec, pamixer --default-source --toggle-mute"
-        ", XF86MonBrightnessUp, exec, sh -c 'brightnessctl -q set 5%+ 2>/dev/null || ~/.local/scripts/monitor-brightness up'"
-        ", XF86MonBrightnessDown, exec, sh -c 'brightnessctl -q set 5%- 2>/dev/null || ~/.local/scripts/monitor-brightness down'"
+        ", XF86MonBrightnessUp, exec, sh -c 'brightnessctl -q set 5%+ 2>/dev/null || ~/.local/bin/monitor-brightness up'"
+        ", XF86MonBrightnessDown, exec, sh -c 'brightnessctl -q set 5%- 2>/dev/null || ~/.local/bin/monitor-brightness down'"
       ];
 
       # Locked media playback & laptop lid switch binds
@@ -259,7 +259,7 @@ in
         ", XF86AudioPause, exec, playerctl play-pause"
         ", XF86AudioPlay, exec, playerctl play-pause"
         ", XF86AudioPrev, exec, playerctl previous"
-        ", switch:on:Lid Switch, exec, ~/.local/scripts/lock-screen"
+        ", switch:on:Lid Switch, exec, ~/.local/bin/lock-screen"
       ];
 
       windowrulev2 = [
@@ -273,13 +273,13 @@ in
     };
   };
 
-  # Mirrors `desktop/hypr/hypridle.conf`
+  # Mirrors `hypr/hypridle.conf`
   services.hypridle = {
     enable = true;
     settings = {
       general = {
-        lock_cmd = "~/.local/scripts/lock-screen";
-        before_sleep_cmd = "~/.local/scripts/lock-screen --wait";
+        lock_cmd = "~/.local/bin/lock-screen";
+        before_sleep_cmd = "~/.local/bin/lock-screen --wait";
         after_sleep_cmd = "hyprctl dispatch dpms on";
       };
 
@@ -287,17 +287,17 @@ in
         {
           timeout = 120;
           on-timeout = ''hyprctl -j monitors | grep -Eq '"name":[[:space:]]*"TABLET"' || (sleep 1 && hyprctl dispatch dpms off)'';
-          on-resume = ''hyprctl dispatch dpms on && (hyprctl -j monitors | grep -Eq '"name":[[:space:]]*"DP-1"' && ~/.local/scripts/monitor-brightness restore || true)'';
+          on-resume = ''hyprctl dispatch dpms on && (hyprctl -j monitors | grep -Eq '"name":[[:space:]]*"DP-1"' && ~/.local/bin/monitor-brightness restore || true)'';
         }
         {
           timeout = 300;
-          on-timeout = "~/.local/scripts/lock-screen";
+          on-timeout = "~/.local/bin/lock-screen";
         }
       ];
     };
   };
 
-  # Mirrors `desktop/hypr/hyprlock.conf`
+  # Mirrors `hypr/hyprlock.conf`
   programs.hyprlock = {
     enable = true;
     settings = {

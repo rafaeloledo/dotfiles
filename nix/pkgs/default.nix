@@ -1,9 +1,9 @@
-# Overlay exporting xmrig-blade-ui from `<dotfilesRoot>/desktop`.
+# Overlay exporting xmrig-blade-ui from `<dotfilesRoot>/xmrig-blade-ui`.
 # (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` come from the `yorha` flake input.)
 { dotfilesRoot }:
 final: _prev:
 let
-  workspaceDir = dotfilesRoot + "/desktop";
+  workspaceDir = dotfilesRoot + "/xmrig-blade-ui";
   src = final.lib.cleanSourceWith {
     src = workspaceDir;
     filter =
@@ -32,9 +32,6 @@ in
       cargoLock = {
         lockFile = workspaceDir + "/Cargo.lock";
       };
-
-      cargoBuildFlags = [ "-p" "xmrig-blade-ui" ];
-      cargoTestFlags = [ "-p" "xmrig-blade-ui" ];
 
       nativeBuildInputs = [
         pkg-config

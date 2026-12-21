@@ -41,7 +41,6 @@ fish_add_path -g \
     ~/.local/bin \
     /usr/local/bin \
     ~/.config/emacs/bin \
-    ~/.local/scripts \
     ~/.cargo/bin \
     ~/.nix-profile/bin \
     ~/.npm-global/bin \

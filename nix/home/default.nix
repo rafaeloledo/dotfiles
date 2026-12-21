@@ -1,12 +1,17 @@
 {
   config,
+  lib,
   username,
+  dotfilesRoot,
   ...
 }:
 
 let
   inherit (config.lib.file) mkOutOfStoreSymlink;
   dotfilesDir = "${config.home.homeDirectory}/dotfiles";
+  binFiles = lib.mapAttrs' (
+    name: _: lib.nameValuePair ".local/bin/${name}" { source = mkOutOfStoreSymlink "${dotfilesDir}/bin/${name}"; }
+  ) (builtins.readDir (dotfilesRoot + "/bin"));
 in
 {
   imports = [
@@ -25,7 +30,7 @@ in
     # Do not change after initial Home Manager activation.
     stateVersion = "25.11";
 
-    # Mirrors `system/environment.d/session-vars.conf` & `fish/config.fish`
+    # Mirrors `environment.d/session-vars.conf` & `fish/config.fish`
     sessionVariables = {
       EDITOR = "nvim";
       GTK_SCALE = "1";
@@ -36,7 +41,6 @@ in
     sessionPath = [
       "$HOME/bin"
       "$HOME/.local/bin"
-      "$HOME/.local/scripts"
       "$HOME/.cargo/bin"
       "$HOME/.npm-global/bin"
       "$HOME/go/bin"
@@ -44,9 +48,8 @@ in
       "$HOME/.lmstudio/bin"
     ];
 
-    # Out-of-store symlinks for live scripts & wallpapers (mirrors `just archlinux-link`)
-    file = {
-      ".local/scripts".source = mkOutOfStoreSymlink "${dotfilesDir}/system/scripts";
+    # Out-of-store symlinks for live bin scripts & wallpapers (mirrors `just archlinux-link`)
+    file = binFiles // {
       "wallpapers".source = mkOutOfStoreSymlink "${dotfilesDir}/wallpapers";
     };
   };

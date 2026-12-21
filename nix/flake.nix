@@ -78,6 +78,7 @@
               self
               username
               hostname
+              dotfilesRoot
               ;
           };
         in
@@ -121,6 +122,7 @@
               self
               username
               hostname
+              dotfilesRoot
               ;
           };
           modules = [

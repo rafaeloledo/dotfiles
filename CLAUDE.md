@@ -5,11 +5,12 @@ Linux dotfiles (Arch + Hyprland and NixOS / Home Manager). Windows dotfiles live
 ## Layout
 
 - `antigravity-cli/`, `gamepad/` — app configs.
-- `desktop/` — Hyprland, `xmrig-blade-ui` (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` live in `github.com/rafaeloledo/yorha`), mako, GTK.
+- `hypr/`, `yorhabar/`, `mako/`, `gtk-3.0/`, `gtk-4.0/` — desktop configs.
+- `xmrig-blade-ui/` — YoRHa GTK4 overlay & askpass for `xmrig-blade` (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` live in `github.com/rafaeloledo/yorha`).
 - `nvim/`, `sublime-text/` — editors.
 - `fish/`, `atuin/` — shell and history.
 - `ghostty/`, `tmux/`, `yazi/`, `lazygit/`, `herdr/` — terminal and CLI tools.
-- `system/` — environment.d, wireplumber, scripts, and Arch provisioning (`fhs/`).
+- `environment.d/`, `wireplumber/`, `bin/`, `lib/`, `fhs/` — system configs, executable scripts, and Arch provisioning.
 - `wallpapers/` — desktop wallpapers.
 - `nix/` — NixOS / Home Manager flake configuration.
 

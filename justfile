@@ -8,8 +8,8 @@ archlinux-link:
     set -eu
 
     for src in \
-        desktop/{hypr,yorhabar,mako,gtk-3.0,gtk-4.0} \
-        system/{environment.d,wireplumber} \
+        hypr yorhabar mako gtk-3.0 gtk-4.0 \
+        environment.d wireplumber \
         ghostty tmux yazi lazygit \
         nvim fish atuin
     do
@@ -27,10 +27,12 @@ archlinux-link:
     ln -nfs "{{dots}}/antigravity-cli/settings.json" \
             "{{home}}/.gemini/antigravity-cli/settings.json"
 
-    mkdir -p "{{home}}/.local"
-    ln -nfs "{{dots}}/system/scripts" "{{home}}/.local/scripts"
-    ln -nfs "{{dots}}/wallpapers"     "{{home}}/wallpapers"
-    ln -nfs "{{dots}}/.gitconfig"     "{{home}}/.gitconfig"
+    mkdir -p "{{home}}/.local/bin"
+    for f in "{{dots}}/bin/"*; do
+        ln -nfs "$f" "{{home}}/.local/bin/$(basename "$f")"
+    done
+    ln -nfs "{{dots}}/wallpapers" "{{home}}/wallpapers"
+    ln -nfs "{{dots}}/.gitconfig" "{{home}}/.gitconfig"
 
 # Build and install all Rust desktop tools (yorha suite + xmrig-blade-ui).
 desktop-install: yorha-install xmrig-blade-ui-install
@@ -41,4 +43,4 @@ yorha-install:
 
 # Build and install the YoRHa GTK4 overlay & askpass for xmrig-blade.
 xmrig-blade-ui-install:
-    cargo install --path "{{dots}}/desktop/xmrig-blade-ui" --locked --force
+    cargo install --path "{{dots}}/xmrig-blade-ui" --locked --force

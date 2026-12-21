@@ -10,7 +10,7 @@ let
   dotfilesDir = "${config.home.homeDirectory}/dotfiles";
 in
 {
-  # Mirrors `desktop/yorhabar/config.toml`
+  # Mirrors `yorhabar/config.toml`
   xdg.configFile."yorhabar/config.toml".source = tomlFormat.generate "yorhabar-config.toml" {
     bar = {
       position = "top";
@@ -61,8 +61,8 @@ in
       show_arrows = true;
       prev_icon = "󰅁";
       next_icon = "󰅂";
-      prev_cmd = "~/.local/scripts/previousworkspace";
-      next_cmd = "~/.local/scripts/nextworkspace";
+      prev_cmd = "~/.local/bin/previousworkspace";
+      next_cmd = "~/.local/bin/nextworkspace";
     };
 
     network = {
@@ -110,29 +110,29 @@ in
     custom = [
       {
         name = "xmrig";
-        exec = "~/.local/scripts/xmrig-blade --bar";
+        exec = "~/.local/bin/xmrig-blade --bar";
         interval = 2;
         signal = 13;
-        on_click = "~/.local/scripts/xmrig-blade --ui";
-        on_right_click = "~/.local/scripts/xmrig-blade --toggle-pause";
-        on_middle_click = "~/.local/scripts/xmrig-blade --stop";
+        on_click = "~/.local/bin/xmrig-blade --ui";
+        on_right_click = "~/.local/bin/xmrig-blade --toggle-pause";
+        on_middle_click = "~/.local/bin/xmrig-blade --stop";
         hide_if_empty = true;
       }
       {
         name = "ngrok";
-        exec = "~/.local/scripts/ngrok-ddc --bar";
+        exec = "~/.local/bin/ngrok-ddc --bar";
         interval = 5;
         signal = 12;
-        on_click = "~/.local/scripts/ngrok-ddc --click";
-        on_right_click = "~/.local/scripts/ngrok-ddc --restart";
+        on_click = "~/.local/bin/ngrok-ddc --click";
+        on_right_click = "~/.local/bin/ngrok-ddc --restart";
         hide_if_empty = true;
       }
       {
         name = "aur";
-        exec = "~/.local/scripts/aur-versions";
+        exec = "~/.local/bin/aur-versions";
         interval = 1800;
         signal = 11;
-        on_click = "~/.local/scripts/aur-versions --notify";
+        on_click = "~/.local/bin/aur-versions --notify";
         hide_if_empty = true;
       }
       {
@@ -150,9 +150,9 @@ in
 
   # Symlink live stylesheet so `yorhabar reload` (SIGUSR2) picks up edits immediately
   xdg.configFile."yorhabar/style.css".source =
-    mkOutOfStoreSymlink "${dotfilesDir}/desktop/yorhabar/style.css";
+    mkOutOfStoreSymlink "${dotfilesDir}/yorhabar/style.css";
 
-  # Mirrors `desktop/wofi/config`
+  # Mirrors `wofi/config`
   xdg.configFile."wofi/config".text = ''
     show=run
     width=1200

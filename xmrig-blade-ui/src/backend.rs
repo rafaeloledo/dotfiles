@@ -138,8 +138,8 @@ pub fn resolve_script_path() -> PathBuf {
 
     if let Some(home) = home_dir() {
         let candidates = [
-            home.join(".local/scripts/xmrig-blade"),
-            home.join("dotfiles/system/scripts/xmrig-blade"),
+            home.join(".local/bin/xmrig-blade"),
+            home.join("dotfiles/bin/xmrig-blade"),
         ];
         for c in candidates {
             if c.exists() {
