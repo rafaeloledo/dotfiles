@@ -1,4 +1,4 @@
-# Herdr configuration — ported from terminal/tmux/core.conf
+# Herdr configuration — ported from tmux/core.conf
 onboarding = false
 
 [theme]

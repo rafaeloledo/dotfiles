@@ -158,7 +158,7 @@
     };
   };
 
-  # Mirrors `terminal/lazygit/config.yml`
+  # Mirrors `lazygit/config.yml`
   programs.lazygit = {
     enable = true;
     settings = {

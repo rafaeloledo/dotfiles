@@ -10,7 +10,7 @@ let
   dotfilesDir = "${config.home.homeDirectory}/dotfiles";
 in
 {
-  # Primary Linux terminal — mirrors `terminal/ghostty/config` & `custom.css`
+  # Primary Linux terminal — mirrors `ghostty/config` & `custom.css`
   programs.ghostty = {
     enable = true;
     enableFishIntegration = true;
@@ -73,7 +73,7 @@ in
     }
   '';
 
-  # Mirrors `terminal/tmux/tmux.conf`
+  # Mirrors `tmux/tmux.conf`
   programs.tmux = {
     enable = true;
     terminal = "tmux-256color";
@@ -174,7 +174,7 @@ in
     '';
   };
 
-  # Mirrors `terminal/yazi/yazi.toml` (Linux native file(1) MIME detection)
+  # Mirrors `yazi/yazi.toml` (Linux native file(1) MIME detection)
   programs.yazi = {
     enable = true;
     enableFishIntegration = true;
@@ -192,7 +192,7 @@ in
     };
   };
 
-  # Mirrors `terminal/herdr/config.toml`
+  # Mirrors `herdr/config.toml`
   xdg.configFile."herdr/config.toml".source = tomlFormat.generate "herdr-config.toml" {
     onboarding = false;
 

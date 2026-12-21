@@ -8,7 +8,7 @@ Linux dotfiles (Arch + Hyprland and NixOS / Home Manager). Windows dotfiles live
 - `desktop/` — Hyprland, `xmrig-blade-ui` (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` live in `github.com/rafaeloledo/yorha`), mako, GTK.
 - `nvim/`, `sublime-text/` — editors.
 - `fish/`, `atuin/` — shell and history.
-- `terminal/` — ghostty, tmux, yazi, lazygit, herdr.
+- `ghostty/`, `tmux/`, `yazi/`, `lazygit/`, `herdr/` — terminal and CLI tools.
 - `system/` — environment.d, wireplumber, scripts, and Arch provisioning (`fhs/`).
 - `wallpapers/` — desktop wallpapers.
 - `nix/` — NixOS / Home Manager flake configuration.

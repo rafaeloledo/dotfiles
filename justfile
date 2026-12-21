@@ -10,14 +10,14 @@ archlinux-link:
     for src in \
         desktop/{hypr,yorhabar,mako,gtk-3.0,gtk-4.0} \
         system/{environment.d,wireplumber} \
-        terminal/{ghostty,tmux,yazi,lazygit} \
+        ghostty tmux yazi lazygit \
         nvim fish atuin
     do
         ln -nfs "{{dots}}/$src" "{{cfg}}/$(basename "$src")"
     done
 
     mkdir -p "{{cfg}}/herdr"
-    ln -nfs "{{dots}}/terminal/herdr/config.toml" "{{cfg}}/herdr/config.toml"
+    ln -nfs "{{dots}}/herdr/config.toml" "{{cfg}}/herdr/config.toml"
 
     mkdir -p "{{cfg}}/sublime-text/Packages/User"
     ln -nfs "{{dots}}/sublime-text/Packages/User/Preferences.sublime-settings" \

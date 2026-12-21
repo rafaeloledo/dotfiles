@@ -1,6 +1,6 @@
 .termux
-terminal/yazi/plugins
-terminal/yazi/flavors
+yazi/plugins
+yazi/flavors
 sublime-text/Local/
 result
 *~
