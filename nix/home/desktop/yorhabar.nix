@@ -10,7 +10,7 @@ let
   dotfilesDir = "${config.home.homeDirectory}/dotfiles";
 in
 {
-  # Mirrors `linux/desktop/yorhabar/config.toml`
+  # Mirrors `desktop/yorhabar/config.toml`
   xdg.configFile."yorhabar/config.toml".source = tomlFormat.generate "yorhabar-config.toml" {
     bar = {
       position = "top";
@@ -150,9 +150,9 @@ in
 
   # Symlink live stylesheet so `yorhabar reload` (SIGUSR2) picks up edits immediately
   xdg.configFile."yorhabar/style.css".source =
-    mkOutOfStoreSymlink "${dotfilesDir}/linux/desktop/yorhabar/style.css";
+    mkOutOfStoreSymlink "${dotfilesDir}/desktop/yorhabar/style.css";
 
-  # Mirrors `linux/desktop/wofi/config`
+  # Mirrors `desktop/wofi/config`
   xdg.configFile."wofi/config".text = ''
     show=run
     width=1200

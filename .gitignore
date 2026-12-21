@@ -1,8 +1,7 @@
 .termux
-windows/PowerShell/Scripts/InstalledScriptInfos
-shared/terminal/yazi/plugins
-shared/terminal/yazi/flavors
-shared/editor/sublime-text/Local/
+terminal/yazi/plugins
+terminal/yazi/flavors
+editor/sublime-text/Local/
 result
 *~
 nvim.log

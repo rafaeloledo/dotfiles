@@ -1,7 +1,7 @@
 { pkgs, ... }:
 
 {
-  # Mirrors `linux/desktop/gtk-3.0/{settings.ini,gtk.css,colors.css}`
+  # Mirrors `desktop/gtk-3.0/{settings.ini,gtk.css,colors.css}`
   gtk = {
     enable = true;
 

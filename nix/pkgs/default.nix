@@ -1,9 +1,9 @@
-# Overlay exporting xmrig-blade-ui from `<dotfilesRoot>/linux/desktop`.
+# Overlay exporting xmrig-blade-ui from `<dotfilesRoot>/desktop`.
 # (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` come from the `yorha` flake input.)
 { dotfilesRoot }:
 final: _prev:
 let
-  workspaceDir = dotfilesRoot + "/linux/desktop";
+  workspaceDir = dotfilesRoot + "/desktop";
   src = final.lib.cleanSourceWith {
     src = workspaceDir;
     filter =

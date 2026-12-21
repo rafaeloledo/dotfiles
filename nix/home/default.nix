@@ -25,14 +25,14 @@ in
     # Do not change after initial Home Manager activation.
     stateVersion = "25.11";
 
-    # Mirrors `linux/system/environment.d/session-vars.conf` & `shared/shell/fish/config.fish`
+    # Mirrors `system/environment.d/session-vars.conf` & `shell/fish/config.fish`
     sessionVariables = {
       EDITOR = "nvim";
       GTK_SCALE = "1";
       ELECTRON_OZONE_PLATFORM_HINT = "wayland";
     };
 
-    # Mirrors PATH entries from `shared/shell/fish/config.fish`
+    # Mirrors PATH entries from `shell/fish/config.fish`
     sessionPath = [
       "$HOME/bin"
       "$HOME/.local/bin"
@@ -46,8 +46,8 @@ in
 
     # Out-of-store symlinks for live scripts & wallpapers (mirrors `just archlinux-link`)
     file = {
-      ".local/scripts".source = mkOutOfStoreSymlink "${dotfilesDir}/linux/system/scripts";
-      "wallpapers".source = mkOutOfStoreSymlink "${dotfilesDir}/linux/wallpapers";
+      ".local/scripts".source = mkOutOfStoreSymlink "${dotfilesDir}/system/scripts";
+      "wallpapers".source = mkOutOfStoreSymlink "${dotfilesDir}/wallpapers";
     };
   };
 

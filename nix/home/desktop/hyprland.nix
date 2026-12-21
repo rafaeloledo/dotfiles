@@ -21,7 +21,7 @@ let
   );
 in
 {
-  # Mirrors `linux/desktop/hypr/hyprland.lua` in idiomatic Home Manager Nix syntax.
+  # Mirrors `desktop/hypr/hyprland.lua` in idiomatic Home Manager Nix syntax.
   # Note: Dynamic TABLET vs DP-1 monitor handoff during streaming is driven by
   # `~/.local/scripts/sunshine-tablet-connect` & `sunshine-tablet-disconnect`.
   wayland.windowManager.hyprland = {
@@ -273,7 +273,7 @@ in
     };
   };
 
-  # Mirrors `linux/desktop/hypr/hypridle.conf`
+  # Mirrors `desktop/hypr/hypridle.conf`
   services.hypridle = {
     enable = true;
     settings = {
@@ -297,7 +297,7 @@ in
     };
   };
 
-  # Mirrors `linux/desktop/hypr/hyprlock.conf`
+  # Mirrors `desktop/hypr/hyprlock.conf`
   programs.hyprlock = {
     enable = true;
     settings = {

@@ -1,0 +1,332 @@
+# ==============================================================================
+#  YORHA // ARCHLINUX DECLARATIVE MANIFEST
+#  Single source of truth for packages, services, flatpaks, and system invariants.
+#  Managed by: dotfiles/system/fhs/setup-archlinux
+# ==============================================================================
+
+[meta]
+profile = "archlinux-hyprland"
+aur_helper = "yay"
+dotfiles_dir = "~/dotfiles"
+
+# ==============================================================================
+#  PACKAGES (categorized by domain, separated by official repo vs AUR)
+# ==============================================================================
+
+[packages.core]
+description = "Essential CLI utilities, shell & file tooling"
+repo = [
+  "bat",
+  "eza",
+  "fastfetch",
+  "fish",
+  "flatpak",
+  "fzf",
+  "glow",
+  "jq",
+  "less",
+  "ncdu",
+  "patch",
+  "pkgconf",
+  "ripgrep",
+  "zip",
+  "zoxide",
+]
+aur = []
+
+[packages.hyprland]
+description = "Hyprland Wayland compositor & desktop shell components"
+repo = [
+  "grim",
+  "gtk4-layer-shell",
+  "hyprcursor",
+  "hypridle",
+  "hyprland",
+  "hyprlauncher",
+  "hyprlock",
+  "hyprpaper",
+  "hyprpicker",
+  "hyprshot",
+  "libnotify",
+  "mako",
+  "swaybg",
+  "wl-clipboard",
+]
+aur = [
+  "wlogout",
+]
+
+[packages.terminal]
+description = "GPU-accelerated terminal emulators"
+repo = [
+  "ghostty",
+]
+aur = []
+
+[packages.editors]
+description = "Code editors and IDEs"
+repo = [
+  "neovide",
+  "neovim",
+]
+aur = [
+  "android-studio",
+  "sublime-text-4",
+  "visual-studio-code-bin",
+]
+
+[packages.dev]
+description = "Development CLIs, runtimes, diagramming & databases"
+repo = [
+  "aws-cli",
+  "github-cli",
+  "graphviz",
+  "lazygit",
+  "mariadb",
+  "mise",
+  "nix",
+  "pandoc-cli",
+  "plantuml",
+  "qmk",
+]
+aur = []
+
+[packages.ai]
+description = "AI coding assistants"
+repo = []
+aur = [
+  "claude-code",
+  "openai-codex-bin",
+]
+
+[packages.containers]
+description = "Containers and full-system virtualization"
+repo = [
+  "distrobox",
+  "docker",
+  "libvirt",
+  "qemu-full",
+  "virt-manager",
+]
+aur = []
+
+[packages.network]
+description = "Mesh VPN, file sync & remote streaming"
+repo = [
+  "syncthing",
+  "tailscale",
+]
+aur = [
+  "apollo-git",
+  "herdr-bin",
+]
+
+[packages.audio]
+description = "PipeWire, ALSA & media playback controls"
+repo = [
+  "alsa-utils",
+  "pamixer",
+  "pavucontrol",
+  "pipewire-alsa",
+  "pipewire-pulse",
+  "playerctl",
+  "wireplumber",
+]
+aur = []
+
+[packages.hardware]
+description = "Bluetooth, DDC/CI displays, input remapping, power & Android"
+repo = [
+  "android-file-transfer",
+  "bluez",
+  "bluez-utils",
+  "brightnessctl",
+  "chntpw",
+  "ddcutil",
+  "gparted",
+  "mtpfs",
+  "ntfs-3g",
+  "power-profiles-daemon",
+  "scrcpy",
+]
+aur = []
+
+[packages.media]
+description = "Browsers, creative suite, video, OCR & gaming"
+repo = [
+  "blender",
+  "discord",
+  "gimp",
+  "lutris",
+  "mission-center",
+  "nautilus",
+  "obs-studio",
+  "papirus-icon-theme",
+  "tesseract",
+  "tesseract-data-eng",
+  "tesseract-data-ind",
+  "tesseract-data-jpn",
+  "tesseract-data-por",
+  "viewnior",
+  "vlc",
+  "vlc-plugins-all",
+  "vulkan-icd-loader",
+  "vulkan-tools",
+  "wine",
+]
+aur = [
+  "brave-bin",
+  "obs-backgroundremoval",
+]
+
+[packages.fonts]
+description = "System and CJK/Emoji Noto fonts"
+repo = [
+  "noto-fonts",
+  "noto-fonts-cjk",
+  "noto-fonts-emoji",
+  "noto-fonts-extra",
+]
+aur = []
+
+# ==============================================================================
+#  FLATPAK
+# ==============================================================================
+
+[flatpak]
+remotes = [
+  { name = "flathub", url = "https://flathub.org/repo/flathub.flatpakrepo" },
+]
+apps = [
+  { id = "com.github.wwmm.easyeffects", remote = "flathub", description = "PipeWire audio effects processor" },
+]
+
+# ==============================================================================
+#  SYSTEMD SERVICES (system + user)
+#  policy = "required" -> flagged as drift when disabled/inactive
+#  policy = "optional" -> tracked & toggleable from TUI, not flagged as error
+# ==============================================================================
+
+[[services.system]]
+unit = "tailscaled.service"
+policy = "required"
+package = "tailscale"
+description = "Tailscale mesh VPN daemon"
+
+[[services.system]]
+unit = "bluetooth.service"
+policy = "required"
+package = "bluez"
+description = "Bluetooth stack daemon"
+
+[[services.system]]
+unit = "docker.service"
+policy = "required"
+package = "docker"
+description = "Docker container engine"
+
+[[services.system]]
+unit = "NetworkManager.service"
+policy = "required"
+package = "networkmanager"
+description = "Network connection manager"
+
+[[services.system]]
+unit = "sddm.service"
+policy = "required"
+package = "sddm"
+description = "Simple Desktop Display Manager"
+
+[[services.system]]
+unit = "sshd.service"
+policy = "required"
+package = "openssh"
+description = "OpenSSH remote access daemon"
+
+[[services.system]]
+unit = "cpupower.service"
+policy = "required"
+package = "cpupower"
+description = "CPU frequency governor policy"
+
+[[services.system]]
+unit = "systemd-timesyncd.service"
+policy = "required"
+description = "NTP clock synchronization"
+
+[[services.system]]
+unit = "fstrim.timer"
+policy = "required"
+description = "Weekly SSD TRIM maintenance"
+
+[[services.system]]
+unit = "libvirtd.service"
+policy = "optional"
+package = "libvirt"
+description = "Libvirt virtualization daemon"
+
+[[services.user]]
+unit = "apollo.service"
+policy = "required"
+package = "apollo-git"
+description = "Apollo game/desktop streaming host"
+
+[[services.user]]
+unit = "wireplumber.service"
+policy = "required"
+package = "wireplumber"
+description = "PipeWire session & policy manager"
+
+[[services.user]]
+unit = "pipewire.socket"
+policy = "required"
+package = "pipewire-pulse"
+description = "PipeWire multimedia socket"
+
+[[services.user]]
+unit = "pipewire-pulse.socket"
+policy = "required"
+package = "pipewire-pulse"
+description = "PipeWire PulseAudio compatibility socket"
+
+[[services.user]]
+unit = "syncthing.service"
+policy = "optional"
+package = "syncthing"
+description = "Continuous peer-to-peer file synchronization"
+
+# ==============================================================================
+#  SYSTEM INVARIANTS (idempotent OS configuration)
+# ==============================================================================
+
+[system]
+timezone = "America/Bahia"
+local_rtc = true
+shell = "/usr/bin/fish"
+default_browser = "brave-browser.desktop"
+# Mirrors nix/modules/nixos/users.nix (`libvirtd` -> `libvirt` on Arch; `networkmanager` uses `wheel` polkit rule)
+groups = ["wheel", "video", "i2c", "docker", "libvirt", "input"]
+kernel_modules = ["i2c-dev"]
+run_mise_install = true
+nix_unstable_channel = false
+
+# ==============================================================================
+#  AUDIT NOISE FILTERS (base OS packages hidden by default in Drift tab)
+# ==============================================================================
+
+[audit]
+ignore_extra_packages = [
+  "amd-ucode",
+  "base",
+  "debugedit",
+  "efibootmgr",
+  "fakeroot",
+  "gcc",
+  "git",
+  "linux",
+  "linux-firmware",
+  "make",
+  "mkinitcpio",
+  "sudo",
+  "yay-bin",
+]

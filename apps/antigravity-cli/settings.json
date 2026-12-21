@@ -1,0 +1,25 @@
+{
+  "model": "Gemini 4 Hydrogen (High)",
+  "trustedWorkspaces": [
+    "/home/rgnh55",
+    "/home/rgnh55/dotfiles",
+    "/home/rgnh55/repos/aur/grok-bot-bin",
+    "/home/rgnh55/ai-images",
+    "/home/rgnh55/Pictures",
+    "/home/rgnh55/repos/odaraweb",
+    "/home/rgnh55/repos/contagem",
+    "/home/rgnh55/repos/broker-acoes",
+    "/home/rgnh55/dotfiles/system/scripts",
+    "/home/rgnh55/repos",
+    "/home/rgnh55/dotfiles/repos",
+    "/home/rgnh55/dotfiles/desktop/hypr",
+    "/home/rgnh55/.config/ghostty",
+    "/home/rgnh55/.local/bin",
+    "/home/rgnh55/repos/gemini-mobile-chat",
+    "/home/rgnh55/repos/assets-enade",
+    "/home/rgnh55/repos/simulados-enade",
+    "/home/rgnh55/dotfiles/shell/fish"
+  ],
+  "verbosity": "low",
+  "voiceMode": "dictate"
+}

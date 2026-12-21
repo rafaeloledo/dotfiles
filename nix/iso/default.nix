@@ -20,7 +20,7 @@
 
 let
   # Bundle the dotfiles repo directly into the ISO, filtering out Rust `target/`
-  # build artifacts (~6.4 GB), `.git/`, Python caches, and Windows-only files.
+  # build artifacts, `.git/`, and Python caches.
   bundledDotfiles = lib.cleanSourceWith {
     name = "dotfiles-bundled";
     src = dotfilesRoot;
@@ -35,8 +35,6 @@ let
         || base == ".git"
         || base == "__pycache__"
         || base == "result"
-        || rel == "windows"
-        || lib.hasPrefix "windows/" rel
         || rel == "repos"
         || lib.hasPrefix "repos/" rel
       );

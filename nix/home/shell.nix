@@ -1,7 +1,7 @@
 { pkgs, ... }:
 
 {
-  # Mirrors `shared/shell/fish/config.fish`
+  # Mirrors `shell/fish/config.fish`
   programs.fish = {
     enable = true;
 
@@ -51,7 +51,7 @@
       set -g theme_hostname always
     '';
 
-    # Mirrors `shared/shell/fish/fish_plugins` (`jethrokuan/z`, `jethrokuan/fzf`)
+    # Mirrors `shell/fish/fish_plugins` (`jethrokuan/z`, `jethrokuan/fzf`)
     plugins = [
       {
         name = "fzf-fish";
@@ -158,7 +158,7 @@
     };
   };
 
-  # Mirrors `shared/terminal/lazygit/config.yml`
+  # Mirrors `terminal/lazygit/config.yml`
   programs.lazygit = {
     enable = true;
     settings = {

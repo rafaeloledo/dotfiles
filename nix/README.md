@@ -9,7 +9,7 @@ nix/
 ├── flake.nix                         # Flake entrypoint (`mkHost` / `mkHome`, desktop, notebook, installer ISO)
 ├── iso/
 │   └── default.nix                   # Custom bootable installer ISO with dotfiles + `install-notebook` script
-├── pkgs/                             # Local Rust derivations (../linux/desktop/*)
+├── pkgs/                             # Local Rust derivations (../desktop/*)
 │   ├── default.nix                   # Overlay exporting yorhabar, katana, ddc-slider, xmrig-blade-ui
 │   ├── ddc-slider.nix
 │   ├── katana.nix
@@ -98,7 +98,7 @@ sudo nixos-rebuild switch --flake .#notebook --impure
 
 ## Everyday Commands
 
-> **Note on `--impure`:** Required because (1) local Rust crates live in `../linux/desktop/*` outside `nix/`, and (2) `notebook` reads the target machine's `/etc/nixos/hardware-configuration.nix`.
+> **Note on `--impure`:** Required because (1) local Rust crates live in `../desktop/*` outside `nix/`, and (2) `notebook` reads the target machine's `/etc/nixos/hardware-configuration.nix`.
 
 ### Rebuild NixOS
 

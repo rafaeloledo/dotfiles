@@ -1,7 +1,7 @@
 { pkgs, ... }:
 
 {
-  # Mirrors `linux/desktop/mako/config` (YoRHa dark theme + category rules)
+  # Mirrors `desktop/mako/config` (YoRHa dark theme + category rules)
   services.mako = {
     enable = true;
 

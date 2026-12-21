@@ -11,7 +11,7 @@ let
     ];
   };
 
-  # Local Rust desktop applications built via `nix/pkgs/*.nix` from `../linux/desktop/*`
+  # Local Rust desktop applications built via `nix/pkgs/*.nix` from `../desktop/*`
   # Note: evaluating paths outside `nix/` requires `--impure` when running from `nix/`.
   localRustApps = [
     pkgs.ddc-slider
@@ -30,7 +30,7 @@ in
     ];
   };
 
-  # User packages categorized to mirror `linux/system/fhs/archlinux.toml` + `pacman -Qe`
+  # User packages categorized to mirror `system/fhs/archlinux.toml` + `pacman -Qe`
   home.packages =
     localRustApps
     ++ (with pkgs; [

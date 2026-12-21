@@ -1,1 +1,0 @@
-schtasks /create /sc ONLOGON /tn Syncthing /tr "powershell C:\\dotfiles\\win32\\wrappedsyncthing.ps1"

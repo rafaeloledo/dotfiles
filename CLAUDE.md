@@ -1,25 +1,22 @@
 # dotfiles
 
-Cross-platform dotfiles for Linux (Arch + Hyprland) and Windows.
+Linux dotfiles (Arch + Hyprland and NixOS / Home Manager). Windows dotfiles live in `github.com/rafaeloledo/windows-dotfiles`.
 
 ## Layout
 
-- `shared/` — configs used on both Linux and Windows (nvim, fish, atuin, tmux, yazi, lazygit, herdr, sublime-text).
-- `linux/` — Linux-only: Hyprland, `xmrig-blade-ui` (with `katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` maintained in `github.com/rafaeloledo/yorha`), mako, GTK, system scripts & Arch provisioning (`fhs/`).
-- `windows/` — Windows-only: Alacritty, PowerShell profile, psmux, komorebi, autohotkey, Windows Terminal, setup scripts.
-- `nix/` — Separate NixOS / Home Manager flake configuration.
+- `apps/` — app configs (`antigravity-cli`, `gamepad`).
+- `desktop/` — Hyprland, `xmrig-blade-ui` (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` live in `github.com/rafaeloledo/yorha`), mako, GTK.
+- `editor/` — Neovim (LazyVim) and Sublime Text.
+- `shell/` — fish and atuin.
+- `terminal/` — ghostty, tmux, yazi, lazygit, herdr.
+- `system/` — environment.d, wireplumber, scripts, and Arch provisioning (`fhs/`).
+- `wallpapers/` — desktop wallpapers.
+- `nix/` — NixOS / Home Manager flake configuration.
 
 ## Symlinking
 
-- Linux: `just archlinux-link` (see `justfile`).
-- Windows: `windows\setup.ps1` (must run as admin — uses real symlinks, not junctions).
+- `just archlinux-link` (see `justfile`).
 
-## Terminals
+## Terminal
 
-- **Linux:** Ghostty primary.
-- **Windows:** **Alacritty** is the terminal. Prefer running TUIs inline in the current terminal.
-
-## Yazi (Windows notes)
-
-- Config lives in `shared/terminal/yazi/yazi.toml` and is symlinked to `%APPDATA%\yazi\config\` by `setup.ps1`.
-- Windows has no `file(1)`, so MIME detection uses the `mime-ext` plugin (configured in `yazi.toml`). Install once: `ya pkg add yazi-rs/plugins:mime-ext`.
+- **Ghostty** is the primary terminal.
