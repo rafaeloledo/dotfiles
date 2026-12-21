@@ -65,6 +65,7 @@ class SystemSpec:
     timezone: str | None = None
     local_rtc: bool | None = None
     shell: str | None = None
+    default_browser: str | None = None
     groups: tuple[str, ...] = ()
     kernel_modules: tuple[str, ...] = ()
     run_mise_install: bool = False
@@ -174,6 +175,7 @@ def load_manifest(path: Path) -> Manifest:
         timezone=sys_raw.get("timezone"),
         local_rtc=sys_raw.get("local_rtc"),
         shell=sys_raw.get("shell"),
+        default_browser=sys_raw.get("default_browser"),
         groups=tuple(sys_raw.get("groups", ())),
         kernel_modules=tuple(sys_raw.get("kernel_modules", ())),
         run_mise_install=bool(sys_raw.get("run_mise_install", False)),

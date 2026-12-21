@@ -7,7 +7,7 @@ position = "top"
 layer = "top"
 height = 34
 exclusive = true
-left = ["clock", "sep", "window"]
+left = ["clock"]
 center = ["workspaces"]
 right = [
     "custom:xmrig",
@@ -39,7 +39,7 @@ calendar_today_color = "#4fc8c8"
 text = "  ·  "
 
 [window]
-format = "{class}  {title}"
+format = "{class}"
 empty = "desktop"
 max_length = 64
 

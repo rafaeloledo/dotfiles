@@ -304,6 +304,7 @@ description = "Continuous peer-to-peer file synchronization"
 timezone = "America/Bahia"
 local_rtc = true
 shell = "/usr/bin/fish"
+default_browser = "brave-browser.desktop"
 # Mirrors nix/modules/nixos/users.nix (`libvirtd` -> `libvirt` on Arch; `networkmanager` uses `wheel` polkit rule)
 groups = ["wheel", "video", "i2c", "docker", "libvirt", "input"]
 kernel_modules = ["i2c-dev"]

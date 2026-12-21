@@ -338,6 +338,60 @@ def _probe_persistent_modules() -> set[str]:
     return mods
 
 
+_DEFAULT_BROWSER_MIMES = (
+    "x-scheme-handler/http",
+    "x-scheme-handler/https",
+    "text/html",
+    "x-scheme-handler/about",
+    "x-scheme-handler/unknown",
+)
+
+
+def _probe_default_browser(expected: str, home: Path) -> tuple[bool, str]:
+    if not shutil.which("xdg-settings") or not shutil.which("xdg-mime"):
+        return False, "xdg-utils not installed"
+
+    env = os.environ.copy()
+    if str(home) != env.get("HOME"):
+        env["HOME"] = str(home)
+
+    def _run_xdg(cmd: list[str]) -> tuple[int, str]:
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=10,
+                check=False,
+                env=env,
+            )
+            return proc.returncode, proc.stdout.strip()
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return 127, ""
+
+    chk_rc, chk_out = _run_xdg(["xdg-settings", "check", "default-web-browser", expected])
+    _, get_out = _run_xdg(["xdg-settings", "get", "default-web-browser"])
+    mime_vals = {
+        mime: _run_xdg(["xdg-mime", "query", "default", mime])[1]
+        for mime in _DEFAULT_BROWSER_MIMES
+    }
+
+    mismatches = {m: (v or "unset") for m, v in mime_vals.items() if v != expected}
+    if chk_rc == 0 and chk_out == "yes" and not mismatches:
+        return True, expected
+
+    distinct_vals = {v for v in mime_vals.values() if v}
+    if not distinct_vals:
+        return False, "unset"
+    if len(distinct_vals) == 1 and len(mismatches) == len(_DEFAULT_BROWSER_MIMES):
+        return False, next(iter(distinct_vals))
+    if mismatches:
+        summary = ", ".join(f"{m}={v}" for m, v in mismatches.items())
+        return False, f"partial ({summary})" if get_out == expected else summary
+    return False, f"{get_out or 'unset'} (xdg-settings check={chk_out or 'no'})"
+
+
 def _expand_user_path(raw: str, home: Path) -> Path:
     if raw == "~":
         return home
@@ -513,6 +567,26 @@ def run_audit(manifest: Manifest) -> AuditReport:
                 detail="Default interactive shell via chsh",
                 action_kind="shell",
                 action_payload={"shell": sys_spec.shell, "user": user},
+            )
+        )
+
+    # Default web browser (xdg-settings + HTTP/HTTPS/HTML/about/unknown MIME handlers)
+    if sys_spec.default_browser:
+        browser_ok, browser_actual = _probe_default_browser(sys_spec.default_browser, home)
+        sys_checks.append(
+            SystemCheckStatus(
+                check_id="default_browser",
+                category="desktop",
+                label="Default web browser",
+                expected=sys_spec.default_browser,
+                actual=browser_actual,
+                status="ok" if browser_ok else "drift",
+                detail="xdg-settings default-web-browser & xdg-mime handlers",
+                action_kind="default_browser",
+                action_payload={
+                    "browser": sys_spec.default_browser,
+                    "mimes": list(_DEFAULT_BROWSER_MIMES),
+                },
             )
         )
 

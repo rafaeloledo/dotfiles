@@ -99,7 +99,7 @@ local menu        = "katana"
 hl.on("hyprland.start", function()
     hl.exec_cmd("killall ddc-slider 2>/dev/null; killall yorhabar 2>/dev/null; yorhabar")
     hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP && systemctl --user restart apollo.service")
-    hl.exec_cmd("hypridle")
+    -- hl.exec_cmd("hypridle")
     hl.exec_cmd("kdeconnectd")
     hl.exec_cmd("systemctl --user restart xdg-desktop-portal-hyprland xdg-desktop-portal")
 end)

@@ -253,6 +253,21 @@ def apply_system_check(
         rc = _run_cmd(["sudo", "chsh", "-s", str(p["shell"]), str(p["user"])], dry_run=dry_run)
         return ActionResult(check.label, rc == 0, str(p["shell"]) if rc == 0 else f"rc={rc}")
 
+    if kind == "default_browser":
+        browser = str(p["browser"])
+        mimes = [str(m) for m in (p.get("mimes") or ())]
+        if not dry_run and (not shutil.which("xdg-settings") or not shutil.which("xdg-mime")):
+            _log_err("xdg-utils (xdg-settings / xdg-mime) is not installed")
+            return ActionResult(check.label, False, "missing xdg-utils")
+        rc = _run_cmd(["xdg-settings", "set", "default-web-browser", browser], dry_run=dry_run)
+        if rc != 0:
+            return ActionResult(check.label, False, f"xdg-settings rc={rc}")
+        if mimes:
+            mrc = _run_cmd(["xdg-mime", "default", browser, *mimes], dry_run=dry_run)
+            if mrc != 0:
+                return ActionResult(check.label, False, f"xdg-mime rc={mrc}")
+        return ActionResult(check.label, True, browser)
+
     if kind == "group":
         group = str(p["group"])
         user = str(p["user"])

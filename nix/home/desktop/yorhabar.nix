@@ -17,11 +17,7 @@ in
       layer = "top";
       height = 34;
       exclusive = true;
-      left = [
-        "clock"
-        "sep"
-        "window"
-      ];
+      left = [ "clock" ];
       center = [ "workspaces" ];
       right = [
         "custom:xmrig"
@@ -56,7 +52,7 @@ in
     };
 
     window = {
-      format = "{class}  {title}";
+      format = "{class}";
       empty = "desktop";
       max_length = 64;
     };
