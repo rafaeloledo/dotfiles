@@ -6,8 +6,8 @@ Linux dotfiles (Arch + Hyprland and NixOS / Home Manager). Windows dotfiles live
 
 - `apps/` — app configs (`antigravity-cli`, `gamepad`).
 - `desktop/` — Hyprland, `xmrig-blade-ui` (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` live in `github.com/rafaeloledo/yorha`), mako, GTK.
-- `editor/` — Neovim (LazyVim) and Sublime Text.
-- `shell/` — fish and atuin.
+- `nvim/`, `sublime-text/` — editors.
+- `fish/`, `atuin/` — shell and history.
 - `terminal/` — ghostty, tmux, yazi, lazygit, herdr.
 - `system/` — environment.d, wireplumber, scripts, and Arch provisioning (`fhs/`).
 - `wallpapers/` — desktop wallpapers.

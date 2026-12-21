@@ -18,7 +18,7 @@
     "/home/rgnh55/repos/gemini-mobile-chat",
     "/home/rgnh55/repos/assets-enade",
     "/home/rgnh55/repos/simulados-enade",
-    "/home/rgnh55/dotfiles/shell/fish"
+    "/home/rgnh55/dotfiles/fish"
   ],
   "verbosity": "low",
   "voiceMode": "dictate"

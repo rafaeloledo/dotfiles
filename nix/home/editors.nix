@@ -9,7 +9,7 @@ let
   dotfilesDir = "${config.home.homeDirectory}/dotfiles";
 in
 {
-  # Mirrors `editor/nvim` (LazyVim setup linked out-of-store so lazy-lock.json stays writable)
+  # Mirrors `nvim` (LazyVim setup linked out-of-store so lazy-lock.json stays writable)
   programs.neovim = {
     enable = true;
     defaultEditor = true;
@@ -31,7 +31,7 @@ in
     ];
   };
 
-  xdg.configFile."nvim".source = mkOutOfStoreSymlink "${dotfilesDir}/editor/nvim";
+  xdg.configFile."nvim".source = mkOutOfStoreSymlink "${dotfilesDir}/nvim";
 
   # Mirrors `[packages.editors]` in `archlinux.toml` + `pacman -Qen/-Qem`
   home.packages = with pkgs; [

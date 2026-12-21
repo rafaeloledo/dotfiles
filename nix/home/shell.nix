@@ -1,7 +1,7 @@
 { pkgs, ... }:
 
 {
-  # Mirrors `shell/fish/config.fish`
+  # Mirrors `fish/config.fish`
   programs.fish = {
     enable = true;
 
@@ -51,7 +51,7 @@
       set -g theme_hostname always
     '';
 
-    # Mirrors `shell/fish/fish_plugins` (`jethrokuan/z`, `jethrokuan/fzf`)
+    # Mirrors `fish/fish_plugins` (`jethrokuan/z`, `jethrokuan/fzf`)
     plugins = [
       {
         name = "fzf-fish";

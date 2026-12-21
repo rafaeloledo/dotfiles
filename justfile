@@ -11,8 +11,7 @@ archlinux-link:
         desktop/{hypr,yorhabar,mako,gtk-3.0,gtk-4.0} \
         system/{environment.d,wireplumber} \
         terminal/{ghostty,tmux,yazi,lazygit} \
-        editor/nvim \
-        shell/{fish,atuin}
+        nvim fish atuin
     do
         ln -nfs "{{dots}}/$src" "{{cfg}}/$(basename "$src")"
     done
@@ -21,7 +20,7 @@ archlinux-link:
     ln -nfs "{{dots}}/terminal/herdr/config.toml" "{{cfg}}/herdr/config.toml"
 
     mkdir -p "{{cfg}}/sublime-text/Packages/User"
-    ln -nfs "{{dots}}/editor/sublime-text/Packages/User/Preferences.sublime-settings" \
+    ln -nfs "{{dots}}/sublime-text/Packages/User/Preferences.sublime-settings" \
             "{{cfg}}/sublime-text/Packages/User/Preferences.sublime-settings"
 
     mkdir -p "{{home}}/.gemini/antigravity-cli"

@@ -25,14 +25,14 @@ in
     # Do not change after initial Home Manager activation.
     stateVersion = "25.11";
 
-    # Mirrors `system/environment.d/session-vars.conf` & `shell/fish/config.fish`
+    # Mirrors `system/environment.d/session-vars.conf` & `fish/config.fish`
     sessionVariables = {
       EDITOR = "nvim";
       GTK_SCALE = "1";
       ELECTRON_OZONE_PLATFORM_HINT = "wayland";
     };
 
-    # Mirrors PATH entries from `shell/fish/config.fish`
+    # Mirrors PATH entries from `fish/config.fish`
     sessionPath = [
       "$HOME/bin"
       "$HOME/.local/bin"

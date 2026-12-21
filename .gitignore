@@ -1,7 +1,7 @@
 .termux
 terminal/yazi/plugins
 terminal/yazi/flavors
-editor/sublime-text/Local/
+sublime-text/Local/
 result
 *~
 nvim.log
