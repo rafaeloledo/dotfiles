@@ -4,7 +4,7 @@ Linux dotfiles (Arch + Hyprland and NixOS / Home Manager). Windows dotfiles live
 
 ## Layout
 
-- `apps/` — app configs (`antigravity-cli`, `gamepad`).
+- `antigravity-cli/`, `gamepad/` — app configs.
 - `desktop/` — Hyprland, `xmrig-blade-ui` (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` live in `github.com/rafaeloledo/yorha`), mako, GTK.
 - `nvim/`, `sublime-text/` — editors.
 - `fish/`, `atuin/` — shell and history.

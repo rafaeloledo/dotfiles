@@ -24,7 +24,7 @@ archlinux-link:
             "{{cfg}}/sublime-text/Packages/User/Preferences.sublime-settings"
 
     mkdir -p "{{home}}/.gemini/antigravity-cli"
-    ln -nfs "{{dots}}/apps/antigravity-cli/settings.json" \
+    ln -nfs "{{dots}}/antigravity-cli/settings.json" \
             "{{home}}/.gemini/antigravity-cli/settings.json"
 
     mkdir -p "{{home}}/.local"
