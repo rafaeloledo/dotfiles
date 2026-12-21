@@ -1,6 +1,6 @@
 # dotfiles
 
-Linux dotfiles (Arch + Hyprland and NixOS / Home Manager). Windows dotfiles live in `github.com/rafaeloledo/windows-dotfiles`.
+Linux dotfiles (Arch + Hyprland). Windows dotfiles live in `github.com/rafaeloledo/windows-dotfiles` and NixOS / Home Manager dotfiles live in `github.com/rafaeloledo/nix-dotfiles`.
 
 ## Layout
 
@@ -12,7 +12,6 @@ Linux dotfiles (Arch + Hyprland and NixOS / Home Manager). Windows dotfiles live
 - `ghostty/`, `tmux/`, `yazi/`, `lazygit/`, `herdr/` — terminal and CLI tools.
 - `environment.d/`, `wireplumber/`, `bin/`, `lib/`, `fhs/` — system configs, executable scripts, and Arch provisioning.
 - `wallpapers/` — desktop wallpapers.
-- `nix/` — NixOS / Home Manager flake configuration.
 
 ## Symlinking
 
