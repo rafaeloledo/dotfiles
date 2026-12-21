@@ -31,21 +31,3 @@ Get-ChildItem "$env:LOCALAPPDATA\Packages" -Directory -Filter "Microsoft.Windows
             ln "$dotfiles\windows\terminal\windows-terminal\settings.json" "$wtState\settings.json"
         }
     }
-
-# Firefox user.js and chrome into every existing profile.
-$ffRoot = "$env:APPDATA\Mozilla\Firefox\Profiles"
-if (Test-Path $ffRoot) {
-    Get-ChildItem $ffRoot -Directory |
-        Where-Object { $_.Name -match '\.default-release$' } |
-        ForEach-Object {
-            ln "$dotfiles\shared\apps\firefox\user.js" "$($_.FullName)\user.js"
-            ln "$dotfiles\shared\apps\firefox\chrome"  "$($_.FullName)\chrome"
-        }
-}
-
-# Firefox enterprise policy (AdBlocker Ultimate auto-install).
-foreach ($ffDir in @("$env:ProgramFiles\Mozilla Firefox", "${env:ProgramFiles(x86)}\Mozilla Firefox")) {
-    if (Test-Path "$ffDir\firefox.exe") {
-        ln "$dotfiles\shared\apps\firefox\policies.json" "$ffDir\distribution\policies.json"
-    }
-}

@@ -45,7 +45,6 @@ nix/
     │   ├── mako.nix                  # YoRHa Mako notifications & urgency/app rules
     │   ├── gtk.nix                   # Breeze dark GTK3/GTK4 + breeze_cursors + colors.css
     │   └── yorhabar.nix              # YoRHa Bar TOML config, live style.css symlink, Wofi config
-    ├── firefox.nix                   # Firefox enterprise policies (AdBlocker Ultimate), user.js, userChrome.css
     ├── editors.nix                   # Neovim (LazyVim symlink + LSP tools) + IDEs/editors
     └── services.nix                  # User systemd units (Sunshine/Apollo, optional Syncthing & Beszel templates)
 ```

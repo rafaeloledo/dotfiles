@@ -156,7 +156,6 @@ description = "Browsers, creative suite, video, OCR & gaming"
 repo = [
   "blender",
   "discord",
-  "firefox",
   "gimp",
   "lutris",
   "mission-center",
@@ -310,13 +309,6 @@ groups = ["wheel", "video", "i2c", "docker", "libvirt", "input"]
 kernel_modules = ["i2c-dev"]
 run_mise_install = true
 nix_unstable_channel = false
-
-[[system.symlinks]]
-source = "~/dotfiles/shared/apps/firefox/policies.json"
-target = "/etc/firefox/policies/policies.json"
-sudo = true
-policy = "required"
-description = "Symlink: Firefox policies.json"
 
 # ==============================================================================
 #  AUDIT NOISE FILTERS (base OS packages hidden by default in Drift tab)

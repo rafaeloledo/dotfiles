@@ -33,13 +33,6 @@ archlinux-link:
     ln -nfs "{{dots}}/linux/wallpapers"     "{{home}}/wallpapers"
     ln -nfs "{{dots}}/.gitconfig"           "{{home}}/.gitconfig"
 
-    # Setup firefox profile prebuilt in a strange way
-    for ff_profile in "{{home}}"/.config/mozilla/firefox/*.default* "{{home}}"/.mozilla/firefox/*.default*; do
-        [ -d "$ff_profile" ] || continue
-        ln -nfs "{{dots}}/shared/apps/firefox/user.js" "$ff_profile/user.js"
-        ln -nfs "{{dots}}/shared/apps/firefox/chrome"  "$ff_profile/chrome"
-    done
-
 # Build and install all Rust desktop tools (yorha suite + xmrig-blade-ui).
 desktop-install: yorha-install xmrig-blade-ui-install
 
@@ -50,8 +43,3 @@ yorha-install:
 # Build and install the YoRHa GTK4 overlay & askpass for xmrig-blade.
 xmrig-blade-ui-install:
     cargo install --path "{{dots}}/linux/desktop/xmrig-blade-ui" --locked --force
-
-# Install Firefox enterprise policy (AdBlocker Ultimate auto-install). Needs sudo.
-archlinux-adblocker:
-    sudo mkdir -p /etc/firefox/policies
-    sudo ln -nfs "{{dots}}/shared/apps/firefox/policies.json" /etc/firefox/policies/policies.json

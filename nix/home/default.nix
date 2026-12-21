@@ -14,7 +14,6 @@ in
     ./shell.nix
     ./terminal.nix
     ./desktop
-    ./firefox.nix
     ./editors.nix
     ./services.nix
   ];
