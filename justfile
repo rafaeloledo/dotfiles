@@ -27,6 +27,9 @@ archlinux-link:
     ln -nfs "{{dots}}/antigravity-cli/settings.json" \
             "{{home}}/.gemini/antigravity-cli/settings.json"
 
+    mkdir -p "{{home}}/.gemini/config"
+    ln -nfs "{{dots}}/gemini/skills" "{{home}}/.gemini/config/skills"
+
     mkdir -p "{{home}}/.local/bin"
     for f in "{{dots}}/bin/"*; do
         ln -nfs "$f" "{{home}}/.local/bin/$(basename "$f")"

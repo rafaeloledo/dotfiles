@@ -4,7 +4,7 @@ Linux dotfiles (Arch + Hyprland). Windows dotfiles live in `github.com/rafaelole
 
 ## Layout
 
-- `antigravity-cli/`, `gamepad/` — app configs.
+- `antigravity-cli/`, `gemini/`, `gamepad/` — app configs and global agent skills.
 - `hypr/`, `yorhabar/`, `mako/`, `gtk-3.0/`, `gtk-4.0/` — desktop configs.
 - `xmrig-blade-ui/` — YoRHa GTK4 overlay & askpass for `xmrig-blade` (`katana`, `whisper-hud`, `yorhabar`, `ddc-slider`, and `yorha-ui` live in `github.com/rafaeloledo/yorha`).
 - `nvim/`, `sublime-text/` — editors.
